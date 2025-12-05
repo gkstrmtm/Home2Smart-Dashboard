@@ -1,0 +1,26 @@
+{
+  "name": "h2s-dashboard-backend",
+  "version": "1.0.0",
+  "description": "Backend for H2S Dashboard",
+  "main": "index.js",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint"
+  },
+  "dependencies": {
+    "@prisma/client": "^5.7.0",
+    "next": "latest",
+    "react": "latest",
+    "react-dom": "latest",
+    "openai": "^4.20.1"
+  },
+  "devDependencies": {
+    "prisma": "^5.7.0",
+    "typescript": "^5.3.3",
+    "@types/node": "^20.10.4",
+    "@types/react": "^18.2.45",
+    "@types/react-dom": "^18.2.17"
+  }
+}
