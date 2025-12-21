@@ -21,38 +21,32 @@ export async function OPTIONS() {
 }
 
 export async function GET(request: Request) {
-  // PHASE 3: HARD ROUTE PROOF - Always returns 200 with build marker
-  const requestId = crypto.randomUUID();
+  // STEP 1: Always return 200 - route proof
   const buildMarker = process.env.VERCEL_GIT_COMMIT_SHA || 
                       process.env.VERCEL_GIT_COMMIT_REF || 
-                      `build-${Date.now()}`;
+                      `build-${new Date().toISOString()}`;
   
-  // Log route hit (this will appear in Vercel logs)
-  console.log('[TRACK_ROUTE_HIT]', {
-    method: 'GET',
-    request_id: requestId,
-    route: '/api/track',
-    build: buildMarker,
-    timestamp: new Date().toISOString(),
-    url: request.url
-  });
+  console.log('[TRACK_ROUTE_HIT] GET /api/track', { build: buildMarker });
   
-  // ALWAYS return 200 with route proof (no conditional logic)
   return NextResponse.json({
     ok: true,
     route: 'api/track',
-    build: buildMarker,
-    request_id: requestId,
-    ts: new Date().toISOString(),
-    deployed: true
+    build: buildMarker
   }, { 
     status: 200,
-    headers: {
-      ...corsHeaders(),
-      'X-Route-Proof': 'api/track',
-      'X-Build': buildMarker
-    }
+    headers: corsHeaders()
   });
+}
+
+// Legacy GET handler for fn parameter (kept for backward compatibility)
+export async function GET_LEGACY(request: Request) {
+  const { searchParams } = new URL(request.url);
+  const fn = searchParams.get('fn');
+
+  if (!fn) {
+    // Redirect to main GET handler
+    return GET(request);
+  }
 
   try {
     let result;
