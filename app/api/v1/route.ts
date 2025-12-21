@@ -136,7 +136,8 @@ export async function GET(request: Request) {
       case 'revenue':
         // Get revenue stats from h2s_tracking_events (purchase events with revenue_amount)
         // Adapted from backend/app/api/v1/route.ts - using event_ts instead of occurred_at
-        const { data: purchaseEventsRevenue } = await getSupabaseDb1() || getSupabase()
+        const revenueClient = getSupabaseDb1() || getSupabase();
+        const { data: purchaseEventsRevenue } = await revenueClient
           .from('h2s_tracking_events')
           .select('revenue_amount, event_ts, order_id, utm_source, utm_campaign, properties')
           .not('revenue_amount', 'is', null)
@@ -173,7 +174,8 @@ export async function GET(request: Request) {
       case 'cohorts':
         // Calculate user cohorts from h2s_tracking_events
         // Adapted from backend/app/api/v1/route.ts - using event_ts and properties JSONB
-        const { data: cohortEvents } = await (getSupabaseDb1() || getSupabase())
+        const cohortClient = getSupabaseDb1() || getSupabase();
+        const { data: cohortEvents } = await cohortClient
           .from('h2s_tracking_events')
           .select('visitor_id, event_type, event_ts, properties')
           .order('event_ts', { ascending: false })
