@@ -21,29 +21,38 @@ export async function OPTIONS() {
 }
 
 export async function GET(request: Request) {
-  // PART 1: Routing proof - simple GET handler to verify route exists
+  // PHASE 3: HARD ROUTE PROOF - Always returns 200 with build marker
   const requestId = crypto.randomUUID();
-  const { searchParams } = new URL(request.url);
-  const fn = searchParams.get('fn');
-
-  // If no fn parameter, return route proof
-  if (!fn) {
-    console.log('[TRACK_ROUTE_HIT]', {
-      method: 'GET',
-      request_id: requestId,
-      route: '/api/track',
-      commit: process.env.VERCEL_GIT_COMMIT_SHA || null,
-      timestamp: new Date().toISOString()
-    });
-    
-    return NextResponse.json({
-      ok: true,
-      route: '/api/track',
-      commit: process.env.VERCEL_GIT_COMMIT_SHA || null,
-      ts: new Date().toISOString(),
-      request_id: requestId
-    }, { headers: corsHeaders() });
-  }
+  const buildMarker = process.env.VERCEL_GIT_COMMIT_SHA || 
+                      process.env.VERCEL_GIT_COMMIT_REF || 
+                      `build-${Date.now()}`;
+  
+  // Log route hit (this will appear in Vercel logs)
+  console.log('[TRACK_ROUTE_HIT]', {
+    method: 'GET',
+    request_id: requestId,
+    route: '/api/track',
+    build: buildMarker,
+    timestamp: new Date().toISOString(),
+    url: request.url
+  });
+  
+  // ALWAYS return 200 with route proof (no conditional logic)
+  return NextResponse.json({
+    ok: true,
+    route: 'api/track',
+    build: buildMarker,
+    request_id: requestId,
+    ts: new Date().toISOString(),
+    deployed: true
+  }, { 
+    status: 200,
+    headers: {
+      ...corsHeaders(),
+      'X-Route-Proof': 'api/track',
+      'X-Build': buildMarker
+    }
+  });
 
   try {
     let result;
