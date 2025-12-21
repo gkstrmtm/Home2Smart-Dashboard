@@ -299,6 +299,13 @@ export async function POST(request: Request) {
     if (fn === 'track_event' || !fn) {
       // Try to use Database 1 first (h2s_tracking_events table)
       const db1Client = getSupabaseDb1();
+      const mainClient = getSupabase();
+      
+      // FIXED: Log which database we're using for debugging
+      console.log('[Track API] Database connection check:');
+      console.log('  DB1 client available:', !!db1Client);
+      console.log('  Main client available:', !!mainClient);
+      console.log('  Will use:', db1Client ? 'DB1' : 'Main');
       
       // Extract visitor_id (frontend sends this, not user_id)
       const visitorId = body.visitor_id || body.user_id || body.Visitor_ID || body.User_ID;
@@ -332,9 +339,19 @@ export async function POST(request: Request) {
       }
       
       // FIXED: If DB1 not configured, use main database (same tables)
-      const client = db1Client || getSupabase();
+      const client = db1Client || mainClient;
       
-      if (db1Client || client) {
+      if (!client) {
+        console.error('[Track API] No database client available!');
+        return NextResponse.json({ 
+          ok: false, 
+          error: 'Database connection not available'
+        }, { status: 500, headers: corsHeaders() });
+      }
+      
+      console.log('[Track API] Using database client for operations');
+      
+      if (client) {
         // Write to Database 1's h2s_tracking_events table
         const eventId = crypto.randomUUID();
         
