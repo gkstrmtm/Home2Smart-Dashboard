@@ -399,7 +399,10 @@ export async function POST(request: Request) {
               const updateData: any = {
                 last_seen_at: occurredAt,
                 last_utm_source: body.utm_source || body.UTM_Source || null,
+                last_utm_medium: body.utm_medium || body.UTM_Medium || null,
                 last_utm_campaign: body.utm_campaign || body.UTM_Campaign || null,
+                last_utm_term: body.utm_term || body.UTM_Term || null,
+                last_utm_content: body.utm_content || body.UTM_Content || null,
                 last_referrer: body.referrer || null,
                 device_type: body.device_type || body.Device_Type || null
               };
@@ -424,15 +427,23 @@ export async function POST(request: Request) {
             } else {
               // New visitor - insert with both first_seen_at and last_seen_at
               // Include email/phone if provided
+              // FIXED: visitor_id column is UUID type, not TEXT - ensure proper format
               console.log('[Track API] Creating new visitor...');
               const insertData: any = {
-                visitor_id: visitorId,
+                visitor_id: visitorId, // UUID string - PostgreSQL will cast to UUID type
                 first_seen_at: occurredAt,
                 last_seen_at: occurredAt,
                 first_utm_source: body.utm_source || body.UTM_Source || null,
+                first_utm_medium: body.utm_medium || body.UTM_Medium || null,
                 first_utm_campaign: body.utm_campaign || body.UTM_Campaign || null,
+                first_utm_term: body.utm_term || body.UTM_Term || null,
+                first_utm_content: body.utm_content || body.UTM_Content || null,
+                first_referrer: body.referrer || null,
                 last_utm_source: body.utm_source || body.UTM_Source || null,
+                last_utm_medium: body.utm_medium || body.UTM_Medium || null,
                 last_utm_campaign: body.utm_campaign || body.UTM_Campaign || null,
+                last_utm_term: body.utm_term || body.UTM_Term || null,
+                last_utm_content: body.utm_content || body.UTM_Content || null,
                 last_referrer: body.referrer || null,
                 device_type: body.device_type || body.Device_Type || null
               };
@@ -463,7 +474,10 @@ export async function POST(request: Request) {
                     .update({
                       last_seen_at: occurredAt,
                       last_utm_source: body.utm_source || body.UTM_Source || null,
+                      last_utm_medium: body.utm_medium || body.UTM_Medium || null,
                       last_utm_campaign: body.utm_campaign || body.UTM_Campaign || null,
+                      last_utm_term: body.utm_term || body.UTM_Term || null,
+                      last_utm_content: body.utm_content || body.UTM_Content || null,
                       last_referrer: body.referrer || null
                     })
                     .eq('visitor_id', visitorId);
