@@ -618,9 +618,9 @@ export async function GET(request: Request) {
             user.Phone = customerPhone;
           }
           
-          const eventDate = new Date(event.event_ts || event.occurred_at);
+          const eventDate = new Date(event.event_ts);
           if (!user.Last_Purchase_Date || eventDate > new Date(user.Last_Purchase_Date)) {
-            user.Last_Purchase_Date = event.event_ts || event.occurred_at;
+            user.Last_Purchase_Date = event.event_ts;
           }
         });
         
