@@ -27,7 +27,7 @@ export async function GET(request: Request) {
       case 'catalog':
         // Return catalog structure expected by bundles.html
         // This should match the structure: { services, serviceOptions, priceTiers, bundles, bundleItems, recommendations, memberships, membershipPrices }
-        const catalog = {
+        const catalog: any = {
           services: [],
           serviceOptions: [],
           priceTiers: [],
@@ -49,9 +49,9 @@ export async function GET(request: Request) {
               client.from('price_tiers').select('*')
             ]);
 
-            catalog.services = servicesRes.data as any[] || [];
-            catalog.bundles = bundlesRes.data as any[] || [];
-            catalog.priceTiers = priceTiersRes.data as any[] || [];
+            catalog.services = servicesRes.data || [];
+            catalog.bundles = bundlesRes.data || [];
+            catalog.priceTiers = priceTiersRes.data || [];
           } catch (dbError) {
             console.warn('[Shop API] Database query failed, using empty catalog:', dbError);
           }
