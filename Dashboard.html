@@ -10095,6 +10095,281 @@ async function loadRecommendationsForFilter() {
                 return values.length > 0 ? Math.round(values.reduce((a, b) => a + b, 0) / values.length) : 300;
             },
             
+            // GAP FIX #6: What-If Scenario Modeling
+            generateScenarios(inputs, baseResults) {
+                const scenarios = {
+                    conservative: { label: 'Conservative (-10%)', modifier: 0.9 },
+                    base: { label: 'Base Case', modifier: 1.0 },
+                    aggressive: { label: 'Aggressive (+15%)', modifier: 1.15 }
+                };
+                
+                const results = {};
+                
+                Object.keys(scenarios).forEach(key => {
+                    const mod = scenarios[key].modifier;
+                    const i = { ...inputs };
+                    
+                    // Adjust key variables
+                    i.leadToBookingRate = Math.min(100, i.leadToBookingRate * mod);
+                    i.bookingToCompletedRate = Math.min(100, i.bookingToCompletedRate * mod);
+                    i.dailyAdSpend = i.dailyAdSpend * mod;
+                    
+                    // Recalculate
+                    const dailyCapacity = i.techs * i.jobsPerTechPerDay * (i.rampFactor / 100);
+                    const monthlyCapacity = dailyCapacity * i.workDaysPerMonth;
+                    const completedJobsNeeded = monthlyCapacity;
+                    const bookingsNeeded = completedJobsNeeded / (i.bookingToCompletedRate / 100) / (1 - i.cancelRate / 100);
+                    const leadsNeeded = bookingsNeeded / (i.leadToBookingRate / 100);
+                    const monthlyAdSpend = i.dailyAdSpend * 30;
+                    const cpl = i.cpc || (monthlyAdSpend / leadsNeeded);
+                    const cac = cpl / (i.leadToBookingRate / 100);
+                    const monthlyRevenue = completedJobsNeeded * i.aov;
+                    const techPayoutTotal = completedJobsNeeded * (i.aov * i.techPayoutPct / 100);
+                    const equipCostTotal = completedJobsNeeded * i.equipCostPerJob;
+                    const overheadTotal = completedJobsNeeded * i.overheadPerJob;
+                    const grossProfit = monthlyRevenue - techPayoutTotal - equipCostTotal;
+                    const netProfit = grossProfit - overheadTotal - monthlyAdSpend;
+                    const netMargin = monthlyRevenue > 0 ? (netProfit / monthlyRevenue) * 100 : 0;
+                    
+                    results[key] = {
+                        label: scenarios[key].label,
+                        monthlyRevenue: monthlyRevenue,
+                        netProfit: netProfit,
+                        netMargin: netMargin,
+                        leadsNeeded: leadsNeeded,
+                        monthlyAdSpend: monthlyAdSpend
+                    };
+                });
+                
+                return results;
+            },
+            
+            // GAP FIX #8: Early Warning System
+            generateEarlyWarnings(inputs, results) {
+                const warnings = [];
+                
+                // Ad spend approaching 30% threshold
+                if (results.monthlyRevenue > 0) {
+                    const adSpendPct = (results.monthlyAdSpend / results.monthlyRevenue) * 100;
+                    if (adSpendPct >= 24 && adSpendPct < 30) {
+                        warnings.push({
+                            type: 'warning',
+                            message: `Ad spend at ${adSpendPct.toFixed(1)}% of revenue - approaching 30% threshold`,
+                            suggestion: 'Optimize CPC or improve conversion rates to reduce ad spend ratio'
+                        });
+                    }
+                }
+                
+                // Margin approaching 10% target
+                if (results.netMargin >= 8 && results.netMargin < 10) {
+                    warnings.push({
+                        type: 'warning',
+                        message: `Net margin at ${results.netMargin.toFixed(1)}% - close to 10% target`,
+                        suggestion: `Increase margin by ${(10 - results.netMargin).toFixed(1)}% to hit target`
+                    });
+                }
+                
+                // Conversion rates approaching thresholds
+                if (results.leadToBookingRate >= 18 && results.leadToBookingRate < 20) {
+                    warnings.push({
+                        type: 'warning',
+                        message: `Lead-to-booking rate at ${results.leadToBookingRate}% - approaching 20% threshold`,
+                        suggestion: 'Optimize follow-up process or improve offer clarity'
+                    });
+                }
+                
+                if (results.bookingToCompletedRate >= 76 && results.bookingToCompletedRate < 80) {
+                    warnings.push({
+                        type: 'warning',
+                        message: `Show rate at ${results.bookingToCompletedRate}% - approaching 80% threshold`,
+                        suggestion: 'Add booking confirmations or reduce booking window'
+                    });
+                }
+                
+                // CAC approaching break-even
+                if (results.cac > 0 && results.breakEvenCAC > 0) {
+                    const ratio = results.cac / results.breakEvenCAC;
+                    if (ratio >= 0.9 && ratio < 1.0) {
+                        warnings.push({
+                            type: 'warning',
+                            message: `CAC at ${(ratio * 100).toFixed(0)}% of break-even - optimize soon`,
+                            suggestion: `Reduce CPC by $${((results.cac - results.breakEvenCAC) * 0.8).toFixed(2)} to get below break-even`
+                        });
+                    }
+                }
+                
+                return warnings;
+            },
+            
+            // GAP FIX #9: Industry Benchmark Comparison
+            compareToBenchmarks(inputs, metrics) {
+                // Industry benchmarks for service businesses
+                const benchmarks = {
+                    cpc: { avg: 18, good: 12, excellent: 8 },
+                    leadToBookingRate: { avg: 25, good: 30, excellent: 35 },
+                    bookingToCompletedRate: { avg: 82, good: 85, excellent: 90 },
+                    netMargin: { avg: 12, good: 15, excellent: 20 }
+                };
+                
+                const comparisons = {};
+                
+                // Compare CPC
+                if (metrics.cpc) {
+                    const avg = benchmarks.cpc.avg;
+                    comparisons.cpc = {
+                        value: metrics.cpc,
+                        benchmark: avg,
+                        status: metrics.cpc <= benchmarks.cpc.excellent ? 'excellent' :
+                               metrics.cpc <= benchmarks.cpc.good ? 'good' :
+                               metrics.cpc <= avg ? 'average' : 'below',
+                        message: metrics.cpc <= avg ? 
+                            `✅ ${avg - metrics.cpc}% below industry average` :
+                            `⚠️ ${((metrics.cpc - avg) / avg * 100).toFixed(0)}% above industry average`
+                    };
+                }
+                
+                // Compare conversion rates
+                if (metrics.leadToBookingRate) {
+                    const avg = benchmarks.leadToBookingRate.avg;
+                    comparisons.leadToBookingRate = {
+                        value: metrics.leadToBookingRate,
+                        benchmark: avg,
+                        status: metrics.leadToBookingRate >= benchmarks.leadToBookingRate.excellent ? 'excellent' :
+                               metrics.leadToBookingRate >= benchmarks.leadToBookingRate.good ? 'good' :
+                               metrics.leadToBookingRate >= avg ? 'average' : 'below',
+                        message: metrics.leadToBookingRate >= avg ?
+                            `✅ ${((metrics.leadToBookingRate - avg) / avg * 100).toFixed(0)}% above industry average` :
+                            `⚠️ ${(avg - metrics.leadToBookingRate).toFixed(0)}% below industry average`
+                    };
+                }
+                
+                if (metrics.bookingToCompletedRate) {
+                    const avg = benchmarks.bookingToCompletedRate.avg;
+                    comparisons.bookingToCompletedRate = {
+                        value: metrics.bookingToCompletedRate,
+                        benchmark: avg,
+                        status: metrics.bookingToCompletedRate >= benchmarks.bookingToCompletedRate.excellent ? 'excellent' :
+                               metrics.bookingToCompletedRate >= benchmarks.bookingToCompletedRate.good ? 'good' :
+                               metrics.bookingToCompletedRate >= avg ? 'average' : 'below',
+                        message: metrics.bookingToCompletedRate >= avg ?
+                            `✅ ${((metrics.bookingToCompletedRate - avg) / avg * 100).toFixed(0)}% above industry average` :
+                            `⚠️ ${(avg - metrics.bookingToCompletedRate).toFixed(0)}% below industry average`
+                    };
+                }
+                
+                // Compare margin
+                if (metrics.netMargin !== undefined) {
+                    const avg = benchmarks.netMargin.avg;
+                    comparisons.netMargin = {
+                        value: metrics.netMargin,
+                        benchmark: avg,
+                        status: metrics.netMargin >= benchmarks.netMargin.excellent ? 'excellent' :
+                               metrics.netMargin >= benchmarks.netMargin.good ? 'good' :
+                               metrics.netMargin >= avg ? 'average' : 'below',
+                        message: metrics.netMargin >= avg ?
+                            `✅ ${((metrics.netMargin - avg) / avg * 100).toFixed(0)}% above industry average` :
+                            `⚠️ ${(avg - metrics.netMargin).toFixed(1)}% below industry average`
+                    };
+                }
+                
+                return comparisons;
+            },
+            
+            // GAP FIX #14: Analyze business stage from extracted text
+            analyzeBusinessStage(text, extracted) {
+                const lower = text.toLowerCase();
+                const context = { stage: null, adjustments: {} };
+                
+                // Detect early stage indicators
+                if (lower.includes('first customers') || 
+                    lower.includes('getting started') || 
+                    lower.includes('just starting') ||
+                    lower.includes('acquiring first') ||
+                    lower.includes('launching')) {
+                    context.stage = 'early';
+                    context.adjustments = {
+                        leadToBookingRate: null, // Early stage = no data yet
+                        bookingToCompletedRate: null,
+                        note: 'Early stage business - rates unknown, use industry benchmarks'
+                    };
+                }
+                
+                // Detect scaling/growth stage
+                if (lower.includes('scaling') || 
+                    lower.includes('growing') || 
+                    lower.includes('expanding') ||
+                    lower.includes('ramping up')) {
+                    context.stage = 'scaling';
+                    context.adjustments = {
+                        rampFactor: 85, // Lower utilization during growth
+                        note: 'Scaling phase - capacity may be partially utilized'
+                    };
+                }
+                
+                // Detect mature/optimized stage
+                if (lower.includes('optimized') || 
+                    lower.includes('established') || 
+                    lower.includes('mature') ||
+                    lower.includes('efficient')) {
+                    context.stage = 'mature';
+                    context.adjustments = {
+                        rampFactor: 95, // Higher utilization
+                        note: 'Mature operation - higher capacity utilization expected'
+                    };
+                }
+                
+                return context;
+            },
+            
+            // GAP FIX #14: Apply stage-specific defaults
+            applyStageDefaults(stage, extracted) {
+                if (stage === 'early') {
+                    // For early stage, don't override rates if null (they're unknown)
+                    // But set realistic industry defaults if they weren't extracted
+                    if (!extracted.leadToBookingRate) {
+                        this.inputs.leadToBookingRate = 20; // Conservative for early stage
+                    }
+                    if (!extracted.bookingToCompletedRate) {
+                        this.inputs.bookingToCompletedRate = 75; // Lower for early stage
+                    }
+                } else if (stage === 'scaling') {
+                    if (this.inputs.rampFactor > 90) {
+                        this.inputs.rampFactor = 85; // Account for growth inefficiency
+                    }
+                }
+            },
+            
+            // GAP FIX #11: Intelligent Default Ranges
+            getInputRange(field, currentValue) {
+                const ranges = {
+                    jobsPerTechPerDay: { typical: '2-4', excellent: '4-5', note: 'Typical: 2-4 jobs/day, Excellent: 4-5 jobs/day' },
+                    leadToBookingRate: { typical: '20-30%', excellent: '30-35%', note: 'Industry average: 25%, Good: 30%+' },
+                    bookingToCompletedRate: { typical: '80-85%', excellent: '85-90%', note: 'Industry average: 82%, Good: 85%+' },
+                    cpc: { typical: '$12-20', excellent: '$8-12', note: 'Industry average: $18, Good: <$12' },
+                    netMargin: { typical: '10-15%', excellent: '15-20%', note: 'Industry average: 12%, Good: 15%+' },
+                    dailyAdSpend: { typical: '$20-50', excellent: '$50-100+', note: 'Growth range: $20-100/day' }
+                };
+                
+                if (ranges[field]) {
+                    const range = ranges[field];
+                    let status = '';
+                    if (field === 'jobsPerTechPerDay') {
+                        if (currentValue >= 4) status = ' ✅ Excellent';
+                        else if (currentValue >= 2) status = ' ✓ Typical';
+                        else status = ' ⚠️ Below typical';
+                    } else if (field.includes('Rate') || field === 'netMargin') {
+                        const match = range.typical.match(/(\d+)-(\d+)/);
+                        if (match && currentValue >= parseFloat(match[1]) && currentValue <= parseFloat(match[2])) {
+                            status = ' ✓ In typical range';
+                        } else if (currentValue < parseFloat(match[1])) {
+                            status = ' ⚠️ Below typical';
+                        }
+                    }
+                    return range.note + status;
+                }
+                return '';
+            },
+            
             updateInput(key, value) {
                 const numValue = parseFloat(value) || 0;
                 if (key in this.inputs) {
@@ -10202,9 +10477,77 @@ async function loadRecommendationsForFilter() {
                     constraints.push(`⚠️ Warning: Ad spend set but no leads needed (check capacity)`);
                 }
                 
+                // GAP FIX #13: Auto-Optimization Engine - Rank suggestions by ROI impact
+                if (recommendations.length > 1) {
+                    // Calculate impact score for each recommendation
+                    const optimizedRecs = recommendations.map(rec => {
+                        let impactScore = 1; // Default
+                        
+                        // Revenue impact
+                        if (rec.includes('Reduce costs') || rec.includes('increase AOV')) {
+                            const costMatch = rec.match(/\$(\d+)/);
+                            if (costMatch) impactScore = parseFloat(costMatch[1]) / 100; // Higher impact = higher score
+                        }
+                        
+                        // Conversion impact
+                        if (rec.includes('Improve booking rate') || rec.includes('Improve show rate')) {
+                            const rateMatch = rec.match(/(\d+(?:\.\d+)?)%/);
+                            if (rateMatch) impactScore = parseFloat(rateMatch[1]) / 10;
+                        }
+                        
+                        // Capacity impact
+                        if (rec.includes('Add') && rec.includes('techs')) {
+                            impactScore = 3; // High impact
+                        }
+                        
+                        return { text: rec, impact: impactScore };
+                    }).sort((a, b) => b.impact - a.impact);
+                    
+                    // Update recommendations with ranked list (top 3)
+                    recommendations.length = 0;
+                    recommendations.push(...optimizedRecs.slice(0, 5).map(r => r.text));
+                }
+                
                 if (constraints.length === 0) {
                     constraints.push('All constraints met ✓');
                 }
+                
+                // GAP FIX #6: Generate What-If Scenarios (Conservative, Base, Aggressive)
+                const scenarios = this.generateScenarios(i, {
+                    dailyCapacity,
+                    monthlyCapacity,
+                    completedJobsNeeded,
+                    bookingsNeeded,
+                    leadsNeeded,
+                    monthlyAdSpend,
+                    cpl,
+                    cac,
+                    breakEvenCAC,
+                    monthlyRevenue,
+                    grossProfit,
+                    netProfit,
+                    grossMarginActual,
+                    netMargin
+                });
+                
+                // GAP FIX #8: Early Warning System (proactive alerts)
+                const warnings = this.generateEarlyWarnings(i, {
+                    monthlyAdSpend,
+                    monthlyRevenue,
+                    netMargin,
+                    cac,
+                    breakEvenCAC,
+                    leadToBookingRate: i.leadToBookingRate,
+                    bookingToCompletedRate: i.bookingToCompletedRate
+                });
+                
+                // GAP FIX #9: Industry Benchmark Comparison
+                const benchmarks = this.compareToBenchmarks(i, {
+                    cpc: i.cpc,
+                    leadToBookingRate: i.leadToBookingRate,
+                    bookingToCompletedRate: i.bookingToCompletedRate,
+                    netMargin
+                });
                 
                 return {
                     dailyCapacity,
@@ -10231,7 +10574,10 @@ async function loadRecommendationsForFilter() {
                     requiredJobsPerDay,
                     requiredJobsPerTech,
                     constraints,
-                    recommendations // GAP FIX #2: Add recommendations to results
+                    recommendations, // GAP FIX #2: Add recommendations to results
+                    scenarios, // GAP FIX #6: What-if scenarios
+                    warnings, // GAP FIX #8: Early warnings
+                    benchmarks // GAP FIX #9: Industry benchmarks
                 };
             },
             
@@ -10382,7 +10728,7 @@ async function loadRecommendationsForFilter() {
                             <div>
                                 <label style="display: block; font-size: 12px; font-weight: 600; color: var(--cobalt); margin-bottom: 4px;">Daily Ad Spend</label>
                                 <input type="number" data-forecast-input="dailyAdSpend" value="${i.dailyAdSpend}" min="0" step="5" style="width: 100%; padding: 8px; border: 1px solid #e5e7eb; border-radius: 6px; font-size: 13px;">
-                                <div style="font-size: 11px; color: #6b7280; margin-top: 4px;">Current baseline: $20/day. Target scale: $100/day. Adjust to match your actual spend.</div>
+                                <div style="font-size: 11px; color: #6b7280; margin-top: 4px;">${this.getInputRange('dailyAdSpend', i.dailyAdSpend) || 'Current baseline: $20/day. Target scale: $100/day. Adjust to match your actual spend.'}</div>
                             </div>
                             <div>
                                 <label style="display: block; font-size: 12px; font-weight: 600; color: var(--cobalt); margin-bottom: 4px;">CPC / Cost per Lead</label>
