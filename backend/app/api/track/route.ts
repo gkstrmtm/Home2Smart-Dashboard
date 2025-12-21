@@ -339,12 +339,13 @@ export async function POST(request: Request) {
         const eventId = crypto.randomUUID();
         
         // Prepare event data matching h2s_tracking_events schema
+        // FIXED: event_id and visitor_id are UUID type, order_id is UUID (nullable)
         const eventData: any = {
-          event_id: eventId,
+          event_id: eventId, // UUID string - PostgreSQL will cast to UUID type
           event_type: eventType.toLowerCase(), // Normalize to lowercase
           event_name: eventType, // Keep original for compatibility
-          visitor_id: visitorId,
-          session_id: sessionId,
+          visitor_id: visitorId, // UUID string - PostgreSQL will cast to UUID type
+          session_id: sessionId, // TEXT type
           occurred_at: occurredAt,
           page_url: body.page_url || body.Page_URL || null,
           page_path: body.page_path || (body.page_url ? new URL(body.page_url).pathname : null) || null,
@@ -357,9 +358,9 @@ export async function POST(request: Request) {
           utm_content: body.utm_content || body.UTM_Content || null,
           element_id: body.element_id || body.Element_ID || null,
           element_text: body.element_text || body.Element_Text || null,
-          metadata: metadata,
+          metadata: metadata ? (typeof metadata === 'string' ? JSON.parse(metadata) : metadata) : null, // JSONB type
           revenue_amount: body.revenue_amount || body.revenue || body.Value || null,
-          order_id: body.order_id || body.Order_ID || null,
+          order_id: body.order_id || body.Order_ID || null, // UUID type (nullable)
           customer_email: body.customer_email || body.Customer_Email || null,
           customer_phone: body.customer_phone || body.Customer_Phone || null
         };
@@ -453,15 +454,22 @@ export async function POST(request: Request) {
               
               console.log('[Track API] Inserting visitor with data:', JSON.stringify(insertData).substring(0, 200));
               console.log('[Track API] Visitor ID type:', typeof visitorId, 'Value:', visitorId);
+              console.log('[Track API] Using database client:', db1Client ? 'DB1' : 'Main');
               
               // FIXED: Ensure visitor_id is properly formatted UUID string (PostgreSQL will cast to UUID type)
               // The column is UUID type, so we need to ensure the string is valid UUID format
-              const { error: insertError } = await client
+              const { data: insertedVisitor, error: insertError } = await client
                 .from('h2s_tracking_visitors')
                 .insert(insertData)
-                .select(); // Add select to get response and catch errors better
+                .select()
+                .single(); // Use single() to get the inserted record
               
               console.log('[Track API] Visitor insert result:', insertError ? 'FAILED' : 'SUCCESS');
+              if (insertError) {
+                console.error('[Track API] Insert error full details:', JSON.stringify(insertError, null, 2));
+              } else {
+                console.log('[Track API] Inserted visitor:', JSON.stringify(insertedVisitor, null, 2));
+              }
 
               if (insertError) {
                 // FIXED: Don't silently fail - return error if visitor creation fails
