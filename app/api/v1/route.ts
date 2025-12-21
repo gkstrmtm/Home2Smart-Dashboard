@@ -24,6 +24,9 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const action = searchParams.get('action');
 
+  // Debug: Log action parameter
+  console.log('[API_V1_GET]', { action, url: request.url });
+
   try {
     let result;
 
