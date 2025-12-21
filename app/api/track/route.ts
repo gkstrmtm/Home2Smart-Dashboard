@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getSupabase, getSupabaseDb1 } from '@/lib/supabase';
+import { getSupabase, getSupabaseDb1 } from '../../lib/supabase';
 import OpenAI from 'openai';
 
 // Initialize OpenAI only if API key exists
