@@ -143,7 +143,7 @@ export async function GET(request: Request) {
         
         const { data: purchaseEventsRevenue } = await client
           .from('h2s_tracking_events')
-          .select('revenue_amount, event_ts, order_id, customer_email, utm_source, utm_campaign')
+          .select('revenue_amount, event_ts, order_id, utm_source, utm_campaign, properties')
           .not('revenue_amount', 'is', null)
           .eq('event_type', 'purchase');
         
@@ -185,7 +185,7 @@ export async function GET(request: Request) {
         
         const { data: cohortEvents } = await cohortClient
           .from('h2s_tracking_events')
-          .select('visitor_id, event_type, event_ts, customer_email')
+          .select('visitor_id, event_type, event_ts, properties')
           .order('event_ts', { ascending: false })
           .limit(10000);
         
@@ -193,8 +193,14 @@ export async function GET(request: Request) {
         const visitorCohorts = new Map<string, any>();
         
         cohortEvents?.forEach(event => {
-          const canonicalUserId = event.customer_email 
-            ? `email:${event.customer_email.toLowerCase().trim()}` 
+          // Extract customer_email from properties JSONB
+          const properties = typeof event.properties === 'string' 
+            ? JSON.parse(event.properties) 
+            : event.properties || {};
+          const customerEmail = properties.customer_email || null;
+          
+          const canonicalUserId = customerEmail 
+            ? `email:${customerEmail.toLowerCase().trim()}` 
             : event.visitor_id 
             ? `visitor:${event.visitor_id}` 
             : null;
@@ -204,7 +210,7 @@ export async function GET(request: Request) {
           if (!visitorCohorts.has(canonicalUserId)) {
             visitorCohorts.set(canonicalUserId, {
               visitor_id: event.visitor_id,
-              customer_email: event.customer_email || null,
+              customer_email: customerEmail || null,
               first_seen: event.event_ts || event.occurred_at,
               last_seen: event.event_ts || event.occurred_at,
               stage: 'visitor',
@@ -282,6 +288,33 @@ export async function GET(request: Request) {
         const uniqueUsersSet = new Set<string>();
         const pagePaths: Record<string, number> = {};
         const byUtmSource: Record<string, number> = {};
+        const byUtmMedium: Record<string, number> = {};
+        const byUtmCampaign: Record<string, number> = {};
+        const byPageType: Record<string, number> = {};
+        const byDeviceType: Record<string, number> = {};
+        const clickedElements: Record<string, number> = {};
+        
+        // Helper to extract device type from user_agent
+        function extractDeviceType(userAgent: string | null | undefined): string {
+          if (!userAgent) return 'unknown';
+          const ua = userAgent.toLowerCase();
+          if (/tablet|ipad|playbook|silk/i.test(ua)) return 'tablet';
+          if (/mobile|android|iphone|ipod|blackberry|iemobile|opera mini/i.test(ua)) return 'mobile';
+          return 'desktop';
+        }
+        
+        // Helper to parse metadata
+        function parseMetadata(metadata: any): any {
+          if (!metadata) return null;
+          if (typeof metadata === 'string') {
+            try {
+              return JSON.parse(metadata);
+            } catch {
+              return null;
+            }
+          }
+          return metadata;
+        }
         
         allEvents?.forEach((event: any) => {
           const eventType = (event.event_type || event.event_name || 'unknown').toLowerCase();
@@ -297,11 +330,44 @@ export async function GET(request: Request) {
           
           if (event.session_id) uniqueSessionsSet.add(event.session_id);
           if (event.visitor_id) uniqueUsersSet.add(event.visitor_id);
+          
+          // Page path analysis
           if (event.page_path) {
             pagePaths[event.page_path] = (pagePaths[event.page_path] || 0) + 1;
           }
+          
+          // UTM attribution
           if (event.utm_source) {
             byUtmSource[event.utm_source] = (byUtmSource[event.utm_source] || 0) + 1;
+          }
+          if (event.utm_medium) {
+            byUtmMedium[event.utm_medium] = (byUtmMedium[event.utm_medium] || 0) + 1;
+          }
+          if (event.utm_campaign) {
+            byUtmCampaign[event.utm_campaign] = (byUtmCampaign[event.utm_campaign] || 0) + 1;
+          }
+          
+          // Extract page_type from metadata
+          const metadata = parseMetadata(event.properties || event.metadata);
+          if (metadata) {
+            const pageType = metadata.page_type || metadata.pageType;
+            if (pageType) {
+              byPageType[pageType] = (byPageType[pageType] || 0) + 1;
+            }
+            
+            // Extract clicked elements
+            if (metadata.element_id || metadata.element_text) {
+              const elementKey = metadata.element_id || metadata.element_text;
+              clickedElements[elementKey] = (clickedElements[elementKey] || 0) + 1;
+            }
+            
+            // Extract device type from metadata or user_agent
+            const deviceType = metadata.device_type || extractDeviceType(event.user_agent);
+            byDeviceType[deviceType] = (byDeviceType[deviceType] || 0) + 1;
+          } else {
+            // Fallback: extract device type from user_agent if no metadata
+            const deviceType = extractDeviceType(event.user_agent);
+            byDeviceType[deviceType] = (byDeviceType[deviceType] || 0) + 1;
           }
         });
         
@@ -309,6 +375,11 @@ export async function GET(request: Request) {
           .sort((a, b) => b[1] - a[1])
           .slice(0, 10)
           .reduce((acc, [path, count]) => ({ ...acc, [path]: count }), {});
+        
+        const topClickedElements = Object.entries(clickedElements)
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 10)
+          .reduce((acc, [elem, count]) => ({ ...acc, [elem]: count }), {});
         
         result = {
           summary: {
@@ -319,7 +390,12 @@ export async function GET(request: Request) {
             by_event_type: eventTypes
           },
           by_page_path: topPagePaths,
+          by_page_type: byPageType,
           by_utm_source: byUtmSource,
+          by_utm_medium: byUtmMedium,
+          by_utm_campaign: byUtmCampaign,
+          by_device_type: byDeviceType,
+          top_clicked_elements: topClickedElements,
           events: allEvents?.slice(0, 100) || []
         };
         break;
@@ -334,7 +410,7 @@ export async function GET(request: Request) {
         
         const { data: funnelEvents } = await funnelClient
           .from('h2s_tracking_events')
-          .select('event_type, event_name, visitor_id, session_id, event_ts, customer_email');
+          .select('event_type, event_name, visitor_id, session_id, event_ts, properties');
         
         const uniqueVisitors = new Set<string>();
         const visitorsWithViewContent = new Set<string>();
@@ -344,8 +420,14 @@ export async function GET(request: Request) {
         const sessionEventCounts: Record<string, number> = {};
         
         funnelEvents?.forEach(event => {
-          const canonicalUserId = (event as any).customer_email 
-            ? `email:${(event as any).customer_email.toLowerCase().trim()}` 
+          // Extract customer_email from properties JSONB
+          const properties = typeof event.properties === 'string' 
+            ? JSON.parse(event.properties) 
+            : event.properties || {};
+          const customerEmail = properties.customer_email || null;
+          
+          const canonicalUserId = customerEmail 
+            ? `email:${customerEmail.toLowerCase().trim()}` 
             : event.visitor_id 
             ? `visitor:${event.visitor_id}` 
             : null;
@@ -416,7 +498,7 @@ export async function GET(request: Request) {
         
         const { data: userEvents } = await usersClient
           .from('h2s_tracking_events')
-          .select('visitor_id, customer_email, customer_phone, revenue_amount, event_ts, order_id')
+          .select('visitor_id, revenue_amount, event_ts, order_id, properties')
           .eq('event_type', 'purchase')
           .not('revenue_amount', 'is', null)
           .order('event_ts', { ascending: false });
@@ -424,8 +506,17 @@ export async function GET(request: Request) {
         const userMap = new Map<string, any>();
         
         userEvents?.forEach(event => {
-          const userKey = event.customer_email 
-            ? `email:${event.customer_email.toLowerCase().trim()}` 
+          // Extract customer_email and customer_phone from properties JSONB
+          const properties = typeof event.properties === 'string' 
+            ? JSON.parse(event.properties) 
+            : event.properties || {};
+          const customerEmail = properties.customer_email || null;
+          const customerPhone = properties.customer_phone || null;
+          
+          const userKey = customerEmail 
+            ? `email:${customerEmail.toLowerCase().trim()}` 
+            : customerPhone
+            ? `phone:${customerPhone}`
             : event.visitor_id 
             ? `visitor:${event.visitor_id}` 
             : null;
@@ -434,7 +525,8 @@ export async function GET(request: Request) {
           
           if (!userMap.has(userKey)) {
             userMap.set(userKey, {
-              Email: event.customer_email || null,
+              Email: customerEmail || null,
+              Phone: customerPhone || null,
               Visitor_ID: event.visitor_id,
               Total_Orders: 0,
               Lifetime_Revenue: 0,
@@ -447,8 +539,11 @@ export async function GET(request: Request) {
           user.Total_Orders += 1;
           user.Lifetime_Revenue += parseFloat(event.revenue_amount) || 0;
           
-          if (event.customer_email && !user.Email) {
-            user.Email = event.customer_email;
+          if (customerEmail && !user.Email) {
+            user.Email = customerEmail;
+          }
+          if (customerPhone && !user.Phone) {
+            user.Phone = customerPhone;
           }
           
           const eventDate = new Date(event.event_ts || event.occurred_at);

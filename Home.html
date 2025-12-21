@@ -681,6 +681,23 @@ select.input option{background:#092246;color:#fff}
     window.h2sSendBackend = async function(event_type, params={}) {
       const visitor_id = getOrCreateVisitorId();
       const session_id = getOrCreateSessionId();
+      
+      // Determine page_type from current path
+      const path = location.pathname.toLowerCase();
+      let pageType = 'other';
+      if (path === '/' || path === '/home' || path.includes('home')) pageType = 'home';
+      else if (path.includes('shop') || path.includes('bundles')) pageType = 'shop';
+      else if (path.includes('security')) pageType = 'security';
+      else if (path.includes('tvmount') || path.includes('tv-mount')) pageType = 'tvmounting';
+      else if (path.includes('smart')) pageType = 'smart';
+      else if (path.includes('contact')) pageType = 'contact';
+      else if (path.includes('quote')) pageType = 'quote';
+      
+      // Detect device type
+      const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+      const isTablet = /iPad|Android|PlayBook|Silk/i.test(navigator.userAgent) && !isMobile;
+      const deviceType = isTablet ? 'tablet' : (isMobile ? 'mobile' : 'desktop');
+      
       const payload = {
         event_type,
         page_url: location.href,
@@ -689,6 +706,9 @@ select.input option{background:#092246;color:#fff}
         user_agent: navigator.userAgent,
         visitor_id,
         session_id,
+        // Add page_type and device_type to params for metadata
+        page_type: params.page_type || pageType,
+        device_type: params.device_type || deviceType,
         ...params
       };
       console.log('🔵 [H2S Track]', event_type, params);

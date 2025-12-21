@@ -150,18 +150,79 @@ export async function POST(request: Request) {
     const customerEmail = normalizeIdentity('email', body.customer_email || body.Customer_Email);
     const customerPhone = normalizeIdentity('phone', body.customer_phone || body.Customer_Phone);
 
+    // Extract device type from user_agent
+    function detectDeviceType(userAgent: string | null | undefined): string | null {
+      if (!userAgent) return null;
+      const ua = userAgent.toLowerCase();
+      if (/mobile|android|iphone|ipad|ipod|blackberry|iemobile|opera mini/i.test(ua)) {
+        if (/tablet|ipad|playbook|silk/i.test(ua)) return 'tablet';
+        return 'mobile';
+      }
+      return 'desktop';
+    }
+
+    // Extract page_type from page_path or metadata
+    function extractPageType(pagePath: string | null, metadata: any): string | null {
+      if (metadata?.page_type) return metadata.page_type;
+      if (metadata?.pageType) return metadata.pageType;
+      if (!pagePath) return null;
+      
+      // Intelligent page type detection from path
+      const path = pagePath.toLowerCase();
+      if (path === '/' || path === '/home' || path.includes('home')) return 'home';
+      if (path.includes('shop') || path.includes('bundles')) return 'shop';
+      if (path.includes('security')) return 'security';
+      if (path.includes('tvmount') || path.includes('tv-mount')) return 'tvmounting';
+      if (path.includes('smart')) return 'smart';
+      if (path.includes('contact')) return 'contact';
+      if (path.includes('quote')) return 'quote';
+      return 'other';
+    }
+
+    // Extract IP address (hashed for privacy)
+    function hashIP(ip: string | null | undefined): string | null {
+      if (!ip) return null;
+      // In production, hash the IP for privacy compliance
+      // For now, we'll extract from request headers
+      return null; // Will be set from request headers if available
+    }
+
+    const deviceType = detectDeviceType(body.user_agent || body.User_Agent);
+    const userAgent = body.user_agent || body.User_Agent || null;
+
+    // Extract IP from request headers (for geo-location, hashed for privacy)
+    const forwardedFor = request.headers.get('x-forwarded-for');
+    const realIP = request.headers.get('x-real-ip');
+    const clientIP = forwardedFor?.split(',')[0]?.trim() || realIP || null;
+    
+    // Hash IP for privacy (simple hash, in production use proper hashing)
+    let ipHash: string | null = null;
+    if (clientIP) {
+      // Simple hash for privacy (in production, use crypto.createHash)
+      try {
+        const encoder = new TextEncoder();
+        const data = encoder.encode(clientIP);
+        const hashBuffer = await crypto.subtle.digest('SHA-256', data);
+        const hashArray = Array.from(new Uint8Array(hashBuffer));
+        ipHash = hashArray.map(b => b.toString(16).padStart(2, '0')).join('').substring(0, 32);
+      } catch (e) {
+        // If crypto.subtle not available, skip IP hashing
+      }
+    }
+
     // STEP 2: Upsert visitor row (last_seen_at)
     const visitorData: any = {
       visitor_id: visitorId,
       last_seen_at: eventTs,
-      user_agent: body.user_agent || body.User_Agent || null,
+      user_agent: userAgent,
+      ip_hash: ipHash,
       last_utm_source: body.utm_source || body.UTM_Source || null,
       last_utm_medium: body.utm_medium || body.UTM_Medium || null,
       last_utm_campaign: body.utm_campaign || body.UTM_Campaign || null,
       last_utm_term: body.utm_term || body.UTM_Term || null,
       last_utm_content: body.utm_content || body.UTM_Content || null,
       last_referrer: body.referrer || null,
-      device_type: body.device_type || body.Device_Type || null
+      device_type: deviceType || body.device_type || body.Device_Type || null
     };
 
     // Set first_seen_at only if this is a new visitor
@@ -218,6 +279,66 @@ export async function POST(request: Request) {
 
     // STEP 3: Insert event row (INSERT ONLY, no upsert)
     const eventId = crypto.randomUUID();
+    const pagePath = body.page_path || (body.page_url ? new URL(body.page_url).pathname : null) || null;
+    
+    // Build comprehensive metadata/properties JSONB
+    const properties: any = {};
+    
+    // Parse existing metadata if provided
+    if (body.metadata) {
+      Object.assign(properties, typeof body.metadata === 'string' ? JSON.parse(body.metadata) : body.metadata);
+    }
+    
+    // Extract and store page_type (from metadata or infer from path)
+    const pageType = extractPageType(pagePath, properties);
+    if (pageType) {
+      properties.page_type = pageType;
+    }
+    
+    // Store content_category if provided
+    if (body.content_category || body.contentCategory) {
+      properties.content_category = body.content_category || body.contentCategory;
+    }
+    
+    // Store content_name if provided
+    if (body.content_name || body.contentName) {
+      properties.content_name = body.content_name || body.contentName;
+    }
+    
+    // Store element tracking
+    if (body.element_id || body.elementId) {
+      properties.element_id = body.element_id || body.elementId;
+    }
+    if (body.element_text || body.elementText) {
+      properties.element_text = body.element_text || body.elementText;
+    }
+    
+    // Store button location for CTAs
+    if (body.button_location || body.buttonLocation) {
+      properties.button_location = body.button_location || body.buttonLocation;
+    }
+    
+    // Store device type in properties for analytics
+    if (deviceType) {
+      properties.device_type = deviceType;
+    }
+    
+    // Store all UTM params in metadata for easy querying
+    if (body.utm_source || body.UTM_Source) {
+      properties.utm_source = body.utm_source || body.UTM_Source;
+    }
+    if (body.utm_medium || body.UTM_Medium) {
+      properties.utm_medium = body.utm_medium || body.UTM_Medium;
+    }
+    if (body.utm_campaign || body.UTM_Campaign) {
+      properties.utm_campaign = body.utm_campaign || body.UTM_Campaign;
+    }
+    
+    // Store event-specific metadata
+    if (body.value !== undefined) properties.value = body.value;
+    if (body.currency) properties.currency = body.currency;
+    if (body.num_items) properties.num_items = body.num_items;
+    
     const eventData: any = {
       id: eventId,
       event_id: eventId,
@@ -227,9 +348,9 @@ export async function POST(request: Request) {
       event_ts: eventTs,
       session_id: sessionId,
       page_url: body.page_url || body.Page_URL || null,
-      page_path: body.page_path || (body.page_url ? new URL(body.page_url).pathname : null) || null,
+      page_path: pagePath,
       referrer: body.referrer || null,
-      user_agent: body.user_agent || body.User_Agent || null,
+      user_agent: userAgent,
       utm_source: body.utm_source || body.UTM_Source || null,
       utm_medium: body.utm_medium || body.UTM_Medium || null,
       utm_campaign: body.utm_campaign || body.UTM_Campaign || null,
@@ -238,14 +359,16 @@ export async function POST(request: Request) {
       revenue_amount: body.revenue_amount || body.revenue || body.Value || null,
       order_id: ensureUUID(body.order_id || body.Order_ID) || null
     };
-
-    // Build properties JSONB from metadata
-    const properties: any = {};
-    if (body.metadata) {
-      Object.assign(properties, typeof body.metadata === 'string' ? JSON.parse(body.metadata) : body.metadata);
+    
+    // Store customer identity in metadata for attribution queries
+    if (customerEmail) {
+      properties.customer_email = customerEmail;
     }
-    if (body.element_id) properties.element_id = body.element_id;
-    if (body.element_text) properties.element_text = body.element_text;
+    if (customerPhone) {
+      properties.customer_phone = customerPhone;
+    }
+
+    // Only add properties if we have data
     if (Object.keys(properties).length > 0) {
       eventData.properties = properties;
     }
