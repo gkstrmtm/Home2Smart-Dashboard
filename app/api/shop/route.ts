@@ -27,7 +27,16 @@ export async function GET(request: Request) {
       case 'catalog':
         // Return catalog structure expected by bundles.html
         // This should match the structure: { services, serviceOptions, priceTiers, bundles, bundleItems, recommendations, memberships, membershipPrices }
-        const catalog: any = {
+        const catalog: {
+          services: any[];
+          serviceOptions: any[];
+          priceTiers: any[];
+          bundles: any[];
+          bundleItems: any[];
+          recommendations: any[];
+          memberships: any[];
+          membershipPrices: any[];
+        } = {
           services: [],
           serviceOptions: [],
           priceTiers: [],
