@@ -1,0 +1,4 @@
+# Exclude backend folder from Vercel builds
+# Root Directory is blank, so we only want root-level app/
+backend/
+

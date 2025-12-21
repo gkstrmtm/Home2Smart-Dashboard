@@ -22,6 +22,7 @@ export async function OPTIONS() {
 
 export async function GET(request: Request) {
   // STEP 1: Always return 200 - route proof
+  // Build marker: 2024-01-15-force-rebuild-v2
   const buildMarker = process.env.VERCEL_GIT_COMMIT_SHA || 
                       process.env.VERCEL_GIT_COMMIT_REF || 
                       `build-${new Date().toISOString()}`;
@@ -31,7 +32,8 @@ export async function GET(request: Request) {
   return NextResponse.json({
     ok: true,
     route: 'api/track',
-    build: buildMarker
+    build: buildMarker,
+    deployed_at: new Date().toISOString()
   }, { 
     status: 200,
     headers: corsHeaders()
