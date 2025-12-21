@@ -9507,63 +9507,8 @@ async function loadRecommendationsForFilter() {
             },
             
             async extractForecastMetricsWithAI(text) {
-                // Build completely dynamic, context-aware prompt
-                let contextPrompt = `You are a universal business forecast metric extractor. Extract metrics from ANY business scenario, industry, brand, or location.
-
-CRITICAL EXTRACTION RULES:
-1. LOCATION PRECISION:
-   - When ANY city is mentioned, ALWAYS include the state/province/region if mentioned (e.g., "Greenville, South Carolina" NOT just "Greenville")
-   - Support ANY location format: "City, State", "City, ST", "City, Country", "City, Province", etc.
-   - If only a city name is given without state, use previous context if available
-   - Pay attention to state abbreviations (SC, TX, CA, NY, FL, etc.) and full state names
-   - Support international locations (e.g., "Toronto, Ontario", "London, UK")
-   - If previous context mentioned a location, use that as reference for ambiguous city names
-   - NEVER assume a location - only use what's explicitly stated or from clear context
-
-2. BRAND/COMPANY DYNAMIC:
-   - Extract ANY brand, company, or business name mentioned
-   - Don't assume any specific industry or company
-   - Work for ANY business type: services, products, B2B, B2C, etc.
-
-3. SERVICES/PRODUCTS DYNAMIC:
-   - Extract ANY services, products, or offerings mentioned
-   - Don't limit to specific categories
-   - Return as array of service/product names as mentioned
-
-4. METRICS EXTRACTION:
-   - Extract ALL numeric metrics mentioned (ad spend, team size, rates, etc.)
-   - Support various currencies and units
-   - Be flexible with terminology (e.g., "techs", "workers", "employees", "installers", etc.)`;
-
-                if (this.conversationContext.location) {
-                    contextPrompt += `\n\nPREVIOUS LOCATION CONTEXT: "${this.conversationContext.location}". Use this as the primary reference when the city name alone is mentioned without a state.`;
-                }
-
-                if (this.conversationContext.previousInputs) {
-                    contextPrompt += `\n\nPREVIOUS SCENARIO CONTEXT:\n${this.conversationContext.previousInputs.substring(0, 300)}`;
-                }
-
-                const prompt = `${contextPrompt}
-
-USER INPUT TO ANALYZE:
-${text}
-
-Extract ALL mentioned metrics and return ONLY valid JSON (no markdown, no code blocks):
-{
-  "dailyAdSpend": number or null (any currency, convert to number),
-  "services": array of service/product names as mentioned (e.g., ["TV Mount", "Camera Installation", "Plumbing", "Consulting"]) or [],
-  "market": "City, State/Province/Region" format with FULL location (e.g., "Greenville, South Carolina", "Toronto, Ontario", "London, UK", "Dallas, TX") or null - BE PRECISE,
-  "techs": number or null (workers, employees, technicians, installers, etc.),
-  "jobsPerTechPerDay": number or null (jobs, orders, appointments, tasks per worker per day),
-  "aov": number or null (average order value, ticket size, revenue per transaction),
-  "cpc": number or null (cost per click, cost per lead, cost per acquisition),
-  "leadToBookingRate": number or null (conversion rate, lead to appointment rate, %),
-  "bookingToCompletedRate": number or null (show rate, completion rate, fulfillment rate, %),
-  "cities": number or null (number of cities, markets, locations, regions),
-  "creatives": number or null (number of ads, campaigns, creatives, variations)
-}
-
-Remember: Be completely dynamic - work for ANY business, ANY location, ANY industry. Extract exactly what's mentioned, nothing more, nothing less.`;
+                // The actual extraction happens on the backend with improved prompt
+                // Frontend just calls the API
 
                 try {
                     const response = await fetch(`${API_URL}?action=parseForecast`, {
@@ -9791,69 +9736,160 @@ Remember: Be completely dynamic - work for ANY business, ANY location, ANY indus
             },
             
             formatExtractedMetrics(extracted) {
-                const lines = [];
-                if (extracted.dailyAdSpend) lines.push(`• Daily Ad Spend: $${extracted.dailyAdSpend}/day`);
-                if (extracted.services.length > 0) lines.push(`• Services: ${extracted.services.join(', ')}`);
-                if (extracted.market) lines.push(`• Market: ${extracted.market}`);
-                if (extracted.techs) lines.push(`• Techs: ${extracted.techs}`);
-                if (extracted.jobsPerTechPerDay) lines.push(`• Jobs per Tech/Day: ${extracted.jobsPerTechPerDay}`);
-                if (extracted.aov) lines.push(`• AOV: $${extracted.aov}`);
-                if (extracted.cpc) lines.push(`• CPC: $${extracted.cpc}`);
-                if (extracted.leadToBookingRate) lines.push(`• Lead to Booking Rate: ${extracted.leadToBookingRate}%`);
-                if (extracted.creatives) lines.push(`• Creatives: ${extracted.creatives}`);
-                if (extracted.cities) lines.push(`• Cities: ${extracted.cities}`);
+                const found = [];
+                const notFound = [];
                 
-                if (lines.length === 0) {
-                    return 'No metrics could be extracted. Try being more specific about ad spend, services, and location.';
+                if (extracted.dailyAdSpend !== null && extracted.dailyAdSpend !== undefined) {
+                    found.push(`✅ Daily Ad Spend: $${extracted.dailyAdSpend}/day`);
+                } else {
+                    notFound.push('Daily Ad Spend');
                 }
                 
-                return lines.join('\n') + '\n\nOther values will use current defaults or intelligent estimates.';
+                if (extracted.services && extracted.services.length > 0) {
+                    found.push(`✅ Services: ${extracted.services.join(', ')}`);
+                } else {
+                    notFound.push('Services');
+                }
+                
+                if (extracted.market) {
+                    found.push(`✅ Market/Location: ${extracted.market}`);
+                } else {
+                    notFound.push('Market/Location');
+                }
+                
+                if (extracted.techs !== null && extracted.techs !== undefined) {
+                    found.push(`✅ Techs/Workers: ${extracted.techs}`);
+                } else {
+                    notFound.push('Techs/Workers');
+                }
+                
+                if (extracted.jobsPerTechPerDay !== null && extracted.jobsPerTechPerDay !== undefined) {
+                    found.push(`✅ Jobs per Tech/Day: ${extracted.jobsPerTechPerDay}`);
+                } else {
+                    notFound.push('Jobs per Tech/Day');
+                }
+                
+                if (extracted.aov !== null && extracted.aov !== undefined) {
+                    found.push(`✅ AOV (Avg Order Value): $${extracted.aov}`);
+                } else {
+                    notFound.push('AOV');
+                }
+                
+                if (extracted.cpc !== null && extracted.cpc !== undefined) {
+                    found.push(`✅ CPC (Cost per Lead): $${extracted.cpc}`);
+                } else {
+                    notFound.push('CPC');
+                }
+                
+                if (extracted.leadToBookingRate !== null && extracted.leadToBookingRate !== undefined) {
+                    found.push(`✅ Lead to Booking Rate: ${extracted.leadToBookingRate}%`);
+                } else {
+                    notFound.push('Lead to Booking Rate');
+                }
+                
+                if (extracted.bookingToCompletedRate !== null && extracted.bookingToCompletedRate !== undefined) {
+                    found.push(`✅ Booking to Completed Rate: ${extracted.bookingToCompletedRate}%`);
+                } else {
+                    notFound.push('Booking to Completed Rate');
+                }
+                
+                if (extracted.cities !== null && extracted.cities !== undefined) {
+                    found.push(`✅ Cities/Markets: ${extracted.cities}`);
+                } else {
+                    notFound.push('Cities');
+                }
+                
+                if (extracted.creatives !== null && extracted.creatives !== undefined) {
+                    found.push(`✅ Creatives/Ads: ${extracted.creatives}`);
+                } else {
+                    notFound.push('Creatives');
+                }
+                
+                let output = '';
+                if (found.length > 0) {
+                    output += found.join('\n');
+                }
+                
+                if (notFound.length > 0 && found.length > 0) {
+                    output += `\n\n⚠️ Not found (will use current defaults):\n${notFound.map(m => `• ${m}`).join('\n')}`;
+                } else if (notFound.length > 0) {
+                    output = `No metrics extracted. Please be more specific. Mention:\n${notFound.map(m => `• ${m}`).join('\n')}`;
+                }
+                
+                return output || 'No metrics could be extracted. Try being more specific.';
             },
             
             formatExtractedJSON(extracted) {
-                // Create a clean JSON representation of extracted + current defaults
+                // Create a clean JSON representation showing what was extracted vs defaults
                 const json = {
                     extracted: {},
                     defaults: {},
-                    final: {}
+                    willApply: {}
                 };
                 
-                // Add extracted values
-                if (extracted.dailyAdSpend) json.extracted.dailyAdSpend = extracted.dailyAdSpend;
-                if (extracted.services.length > 0) json.extracted.services = extracted.services;
-                if (extracted.market) json.extracted.market = extracted.market;
-                if (extracted.techs) json.extracted.techs = extracted.techs;
-                if (extracted.jobsPerTechPerDay) json.extracted.jobsPerTechPerDay = extracted.jobsPerTechPerDay;
-                if (extracted.aov) json.extracted.aov = extracted.aov;
-                if (extracted.cpc) json.extracted.cpc = extracted.cpc;
-                if (extracted.leadToBookingRate) json.extracted.leadToBookingRate = extracted.leadToBookingRate;
-                if (extracted.creatives) json.extracted.creatives = extracted.creatives;
-                if (extracted.cities) json.extracted.cities = extracted.cities;
+                // Add extracted values (only non-null)
+                if (extracted.dailyAdSpend !== null && extracted.dailyAdSpend !== undefined) {
+                    json.extracted.dailyAdSpend = extracted.dailyAdSpend;
+                }
+                if (extracted.services && extracted.services.length > 0) {
+                    json.extracted.services = extracted.services;
+                }
+                if (extracted.market) {
+                    json.extracted.market = extracted.market;
+                }
+                if (extracted.techs !== null && extracted.techs !== undefined) {
+                    json.extracted.techs = extracted.techs;
+                }
+                if (extracted.jobsPerTechPerDay !== null && extracted.jobsPerTechPerDay !== undefined) {
+                    json.extracted.jobsPerTechPerDay = extracted.jobsPerTechPerDay;
+                }
+                if (extracted.aov !== null && extracted.aov !== undefined) {
+                    json.extracted.aov = extracted.aov;
+                }
+                if (extracted.cpc !== null && extracted.cpc !== undefined) {
+                    json.extracted.cpc = extracted.cpc;
+                }
+                if (extracted.leadToBookingRate !== null && extracted.leadToBookingRate !== undefined) {
+                    json.extracted.leadToBookingRate = extracted.leadToBookingRate;
+                }
+                if (extracted.bookingToCompletedRate !== null && extracted.bookingToCompletedRate !== undefined) {
+                    json.extracted.bookingToCompletedRate = extracted.bookingToCompletedRate;
+                }
+                if (extracted.cities !== null && extracted.cities !== undefined) {
+                    json.extracted.cities = extracted.cities;
+                }
+                if (extracted.creatives !== null && extracted.creatives !== undefined) {
+                    json.extracted.creatives = extracted.creatives;
+                }
                 
                 // Add current defaults (what will be used if not extracted)
                 json.defaults = { ...this.inputs };
                 
-                // Calculate final values (extracted overrides defaults)
-                json.final = { ...this.inputs };
-                if (extracted.dailyAdSpend) json.final.dailyAdSpend = extracted.dailyAdSpend;
-                if (extracted.techs) json.final.techs = extracted.techs;
-                if (extracted.jobsPerTechPerDay) json.final.jobsPerTechPerDay = extracted.jobsPerTechPerDay;
-                if (extracted.aov) json.final.aov = extracted.aov;
-                if (extracted.cpc) json.final.cpc = extracted.cpc;
-                if (extracted.leadToBookingRate) json.final.leadToBookingRate = extracted.leadToBookingRate;
-                if (extracted.cities) json.final.cities = extracted.cities;
-                
-                // If services mentioned, estimate AOV
-                if (extracted.services.length > 0 && !extracted.aov) {
-                    const serviceAOVs = {
-                        'TV Mount': 300,
-                        'Cameras': 800,
-                        'Doorbell': 400,
-                        'WiFi': 300,
-                        'Bundle': 1200
-                    };
-                    const avgAOV = extracted.services.reduce((sum, s) => sum + (serviceAOVs[s] || 300), 0) / extracted.services.length;
-                    json.final.aov = Math.round(avgAOV);
+                // Calculate what will actually be applied (extracted overrides defaults)
+                json.willApply = { ...this.inputs };
+                if (extracted.dailyAdSpend !== null && extracted.dailyAdSpend !== undefined && !isNaN(extracted.dailyAdSpend)) {
+                    json.willApply.dailyAdSpend = parseFloat(extracted.dailyAdSpend);
+                }
+                if (extracted.techs !== null && extracted.techs !== undefined && !isNaN(extracted.techs)) {
+                    json.willApply.techs = parseInt(extracted.techs);
+                }
+                if (extracted.jobsPerTechPerDay !== null && extracted.jobsPerTechPerDay !== undefined && !isNaN(extracted.jobsPerTechPerDay)) {
+                    json.willApply.jobsPerTechPerDay = parseFloat(extracted.jobsPerTechPerDay);
+                }
+                if (extracted.aov !== null && extracted.aov !== undefined && !isNaN(extracted.aov) && extracted.aov > 0) {
+                    json.willApply.aov = parseFloat(extracted.aov);
+                }
+                if (extracted.cpc !== null && extracted.cpc !== undefined && !isNaN(extracted.cpc) && extracted.cpc > 0) {
+                    json.willApply.cpc = parseFloat(extracted.cpc);
+                }
+                if (extracted.leadToBookingRate !== null && extracted.leadToBookingRate !== undefined && !isNaN(extracted.leadToBookingRate)) {
+                    json.willApply.leadToBookingRate = parseFloat(extracted.leadToBookingRate);
+                }
+                if (extracted.bookingToCompletedRate !== null && extracted.bookingToCompletedRate !== undefined && !isNaN(extracted.bookingToCompletedRate)) {
+                    json.willApply.bookingToCompletedRate = parseFloat(extracted.bookingToCompletedRate);
+                }
+                if (extracted.cities !== null && extracted.cities !== undefined && !isNaN(extracted.cities) && extracted.cities > 0) {
+                    json.willApply.cities = parseInt(extracted.cities);
                 }
                 
                 return JSON.stringify(json, null, 2);
@@ -9861,50 +9897,61 @@ Remember: Be completely dynamic - work for ANY business, ANY location, ANY indus
             
             applyExtractedMetrics(extracted) {
                 let appliedCount = 0;
+                const appliedItems = [];
                 
-                if (extracted.dailyAdSpend) {
-                    this.inputs.dailyAdSpend = extracted.dailyAdSpend;
-                    appliedCount++;
-                }
-                if (extracted.techs) {
-                    this.inputs.techs = extracted.techs;
-                    appliedCount++;
-                }
-                if (extracted.jobsPerTechPerDay) {
-                    this.inputs.jobsPerTechPerDay = extracted.jobsPerTechPerDay;
-                    appliedCount++;
-                }
-                if (extracted.aov) {
-                    this.inputs.aov = extracted.aov;
-                    appliedCount++;
-                }
-                if (extracted.cpc) {
-                    this.inputs.cpc = extracted.cpc;
-                    appliedCount++;
-                }
-                if (extracted.leadToBookingRate) {
-                    this.inputs.leadToBookingRate = extracted.leadToBookingRate;
-                    appliedCount++;
-                }
-                if (extracted.cities) {
-                    this.inputs.cities = extracted.cities;
+                // Only apply non-null, non-undefined values
+                if (extracted.dailyAdSpend !== null && extracted.dailyAdSpend !== undefined && !isNaN(extracted.dailyAdSpend)) {
+                    this.inputs.dailyAdSpend = parseFloat(extracted.dailyAdSpend);
+                    appliedItems.push('Daily Ad Spend');
                     appliedCount++;
                 }
                 
-                // If services mentioned, try to estimate AOV if not provided
-                if (extracted.services.length > 0 && !extracted.aov) {
-                    const serviceAOVs = {
-                        'TV Mount': 300,
-                        'Cameras': 800,
-                        'Doorbell': 400,
-                        'WiFi': 300,
-                        'Bundle': 1200
-                    };
-                    const avgAOV = extracted.services.reduce((sum, s) => sum + (serviceAOVs[s] || 300), 0) / extracted.services.length;
-                    if (!this.inputs.aov || this.inputs.aov === 300) {
-                        this.inputs.aov = Math.round(avgAOV);
-                        appliedCount++;
-                    }
+                if (extracted.techs !== null && extracted.techs !== undefined && !isNaN(extracted.techs)) {
+                    this.inputs.techs = parseInt(extracted.techs);
+                    appliedItems.push('Techs');
+                    appliedCount++;
+                }
+                
+                if (extracted.jobsPerTechPerDay !== null && extracted.jobsPerTechPerDay !== undefined && !isNaN(extracted.jobsPerTechPerDay)) {
+                    this.inputs.jobsPerTechPerDay = parseFloat(extracted.jobsPerTechPerDay);
+                    appliedItems.push('Jobs per Tech/Day');
+                    appliedCount++;
+                }
+                
+                if (extracted.aov !== null && extracted.aov !== undefined && !isNaN(extracted.aov) && extracted.aov > 0) {
+                    this.inputs.aov = parseFloat(extracted.aov);
+                    appliedItems.push('AOV');
+                    appliedCount++;
+                }
+                
+                if (extracted.cpc !== null && extracted.cpc !== undefined && !isNaN(extracted.cpc) && extracted.cpc > 0) {
+                    this.inputs.cpc = parseFloat(extracted.cpc);
+                    appliedItems.push('CPC');
+                    appliedCount++;
+                }
+                
+                if (extracted.leadToBookingRate !== null && extracted.leadToBookingRate !== undefined && !isNaN(extracted.leadToBookingRate) && extracted.leadToBookingRate >= 0 && extracted.leadToBookingRate <= 100) {
+                    this.inputs.leadToBookingRate = parseFloat(extracted.leadToBookingRate);
+                    appliedItems.push('Lead to Booking Rate');
+                    appliedCount++;
+                }
+                
+                if (extracted.bookingToCompletedRate !== null && extracted.bookingToCompletedRate !== undefined && !isNaN(extracted.bookingToCompletedRate) && extracted.bookingToCompletedRate >= 0 && extracted.bookingToCompletedRate <= 100) {
+                    this.inputs.bookingToCompletedRate = parseFloat(extracted.bookingToCompletedRate);
+                    appliedItems.push('Booking to Completed Rate');
+                    appliedCount++;
+                }
+                
+                if (extracted.cities !== null && extracted.cities !== undefined && !isNaN(extracted.cities) && extracted.cities > 0) {
+                    this.inputs.cities = parseInt(extracted.cities);
+                    appliedItems.push('Cities');
+                    appliedCount++;
+                }
+                
+                if (extracted.creatives !== null && extracted.creatives !== undefined && !isNaN(extracted.creatives) && extracted.creatives > 0) {
+                    // Note: creatives isn't in inputs, but we can store it for reference
+                    appliedItems.push('Creatives');
+                    appliedCount++;
                 }
                 
                 // Save and re-render
@@ -9915,7 +9962,11 @@ Remember: Be completely dynamic - work for ANY business, ANY location, ANY indus
                 // Hide parse result
                 document.getElementById('forecastParseResult').style.display = 'none';
                 
-                showToast(`Applied ${appliedCount} metric(s) from your description`, 'success');
+                if (appliedCount > 0) {
+                    showToast(`✅ Applied ${appliedCount} metric(s): ${appliedItems.join(', ')}`, 'success');
+                } else {
+                    showToast('⚠️ No valid metrics found to apply', 'error');
+                }
             },
             
             updateInput(key, value) {
