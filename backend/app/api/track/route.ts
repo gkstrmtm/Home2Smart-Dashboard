@@ -475,17 +475,25 @@ export async function POST(request: Request) {
               
               // FIXED: Ensure visitor_id is properly formatted UUID string (PostgreSQL will cast to UUID type)
               // The column is UUID type, so we need to ensure the string is valid UUID format
+              // Use upsert with onConflict to handle race conditions gracefully
               const { data: insertedVisitor, error: insertError } = await client
                 .from('h2s_tracking_visitors')
-                .insert(insertData)
+                .upsert(insertData, {
+                  onConflict: 'visitor_id',
+                  ignoreDuplicates: false
+                })
                 .select()
-                .single(); // Use single() to get the inserted record
+                .single(); // Use single() to get the inserted/updated record
               
-              console.log('[Track API] Visitor insert result:', insertError ? 'FAILED' : 'SUCCESS');
+              console.log('[Track API] Visitor upsert result:', insertError ? 'FAILED' : 'SUCCESS');
               if (insertError) {
-                console.error('[Track API] Insert error full details:', JSON.stringify(insertError, null, 2));
+                console.error('[Track API] Upsert error code:', insertError.code);
+                console.error('[Track API] Upsert error message:', insertError.message);
+                console.error('[Track API] Upsert error details:', insertError.details);
+                console.error('[Track API] Upsert error hint:', insertError.hint);
+                console.error('[Track API] Upsert error full:', JSON.stringify(insertError, null, 2));
               } else {
-                console.log('[Track API] Inserted visitor:', JSON.stringify(insertedVisitor, null, 2));
+                console.log('[Track API] Upserted visitor:', JSON.stringify(insertedVisitor, null, 2));
               }
 
               if (insertError) {
