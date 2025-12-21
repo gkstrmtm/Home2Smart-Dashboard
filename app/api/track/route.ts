@@ -151,7 +151,7 @@ export async function POST(request: Request) {
     const customerPhone = normalizeIdentity('phone', body.customer_phone || body.Customer_Phone);
 
     // Extract device type from user_agent
-    function detectDeviceType(userAgent: string | null | undefined): string | null {
+    const detectDeviceType = (userAgent: string | null | undefined): string | null => {
       if (!userAgent) return null;
       const ua = userAgent.toLowerCase();
       if (/mobile|android|iphone|ipad|ipod|blackberry|iemobile|opera mini/i.test(ua)) {
@@ -159,10 +159,10 @@ export async function POST(request: Request) {
         return 'mobile';
       }
       return 'desktop';
-    }
+    };
 
     // Extract page_type from page_path or metadata
-    function extractPageType(pagePath: string | null, metadata: any): string | null {
+    const extractPageType = (pagePath: string | null, metadata: any): string | null => {
       if (metadata?.page_type) return metadata.page_type;
       if (metadata?.pageType) return metadata.pageType;
       if (!pagePath) return null;
@@ -177,15 +177,7 @@ export async function POST(request: Request) {
       if (path.includes('contact')) return 'contact';
       if (path.includes('quote')) return 'quote';
       return 'other';
-    }
-
-    // Extract IP address (hashed for privacy)
-    function hashIP(ip: string | null | undefined): string | null {
-      if (!ip) return null;
-      // In production, hash the IP for privacy compliance
-      // For now, we'll extract from request headers
-      return null; // Will be set from request headers if available
-    }
+    };
 
     const deviceType = detectDeviceType(body.user_agent || body.User_Agent);
     const userAgent = body.user_agent || body.User_Agent || null;
