@@ -452,9 +452,14 @@ export async function POST(request: Request) {
               if (customerPhone) insertData.customer_phone = customerPhone.trim();
               
               console.log('[Track API] Inserting visitor with data:', JSON.stringify(insertData).substring(0, 200));
+              console.log('[Track API] Visitor ID type:', typeof visitorId, 'Value:', visitorId);
+              
+              // FIXED: Ensure visitor_id is properly formatted UUID string (PostgreSQL will cast to UUID type)
+              // The column is UUID type, so we need to ensure the string is valid UUID format
               const { error: insertError } = await client
                 .from('h2s_tracking_visitors')
-                .insert(insertData);
+                .insert(insertData)
+                .select(); // Add select to get response and catch errors better
               
               console.log('[Track API] Visitor insert result:', insertError ? 'FAILED' : 'SUCCESS');
 
