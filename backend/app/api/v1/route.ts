@@ -1911,60 +1911,99 @@ Be direct, constructive, and actionable. Keep each section concise (2-3 sentence
         }
 
         try {
-          // REBUILT FROM SCRATCH: Ultra-precise extraction with explicit examples and validation
-          const systemPrompt = `You are a precision-focused business metric extractor. Your ONLY job is to extract EXACTLY what is stated in the user's input. NEVER guess, assume, or infer anything.
+          // REBUILT: Intelligent extraction that understands context, vague statements, and implied information
+          const systemPrompt = `You are an intelligent business metric extractor with deep context understanding. Your job is to:
+1. Extract EXPLICIT values (numbers, locations, services mentioned)
+2. UNDERSTAND IMPLIED information from vague statements
+3. RECOGNIZE context clues that indicate existence vs. quantity
 
-CRITICAL RULES:
-1. LOCATION EXTRACTION - HIGHEST PRIORITY:
-   - If the text says "Greenville, South Carolina" → return "Greenville, South Carolina" (EXACT)
-   - If the text says "Dallas, TX" → return "Dallas, TX" (EXACT)
-   - If the text says "in Greenville" and previous context was "Greenville, South Carolina" → return "Greenville, South Carolina"
-   - NEVER change the state/province mentioned
-   - NEVER default to a different state (e.g., don't change "South Carolina" to "TX")
-   - If location is ambiguous and no context exists, return null (don't guess)
+CRITICAL EXTRACTION RULES:
 
-2. NUMERIC EXTRACTION:
-   - Extract numbers ONLY (remove $, %, commas)
-   - "$20/day" → 20 (number)
-   - "25%" → 25 (number, not string)
-   - "3 techs" → 3 (number)
+1. LOCATION EXTRACTION - MUST BE EXACT (HIGHEST PRIORITY):
+   - "Greenville, South Carolina" → "Greenville, South Carolina" (EXACT match)
+   - "Dallas, TX" → "Dallas, TX" (EXACT match)
+   - "in Greenville" + previous context "Greenville, SC" → use context location
+   - NEVER change state/province - if text says "South Carolina", return "South Carolina" (NOT "TX")
+   - Scan for: "in [city]", "for [city]", "[city], [state/province]", "[city], [ST]"
 
-3. SERVICES EXTRACTION:
-   - Extract service names EXACTLY as written
-   - "TV mounting and camera mounting" → ["TV mounting", "camera mounting"]
-   - Preserve capitalization and wording
+2. NUMERIC EXTRACTION - BE SMART ABOUT FORMATS:
+   - "$20/day", "$20 a day", "about $20", "spending $20" → 20 (extract number, ignore "about")
+   - "three creatives", "3 creatives", "have 3 running" → 3 (handle word numbers)
+   - "25%", "25 percent" → 25 (remove % sign)
+   - Handle: "approximately", "around", "about", "roughly"
 
-4. NULL HANDLING:
-   - If a metric is NOT mentioned → return null
-   - If a metric is mentioned but unclear → return null
-   - NEVER return 0, empty string, or default values`;
+3. SERVICES - EXTRACT EXACTLY AS WRITTEN:
+   - "TV mounting and camera mounting jobs" → ["TV mounting", "camera mounting"]
+   - "for TV mounting" → ["TV mounting"]
+   - Look for: "jobs", "services", "offering", "doing", "installing", "work"
+
+4. VAGUE STATEMENTS - UNDERSTAND CONTEXT:
+   - "we have technicians on standby" → techs: null (technicians EXIST but quantity unknown)
+   - "techs available" → techs: null (team exists, no number)
+   - "have technicians" → techs: null (team exists, no number)
+   - "looking to acquire the first customers" → early stage (rates unknown, return null)
+   - "getting started" → most operational metrics null (just starting out)
+   - "ready to scale" → infrastructure exists, metrics unknown
+
+5. CONTEXT CLUES - RECOGNIZE THESE PATTERNS:
+   - Team existence: "on standby", "available", "have [type]", "we have" = exists but number unknown → null
+   - Early stage: "first customers", "getting started", "looking to acquire" = operational metrics null
+   - Active operations: "running", "doing", "handling" = extract numbers if stated
+
+6. EXTRACTION LOGIC:
+   - If explicit number stated → extract it
+   - If vague mention ("technicians on standby") → return null (exists but quantity unknown)
+   - If metric not mentioned at all → return null
+   - NEVER guess numbers - if quantity unknown, return null
+   - NEVER return 0, empty string, or defaults`;
           
-          let userPrompt = `Extract metrics from this business scenario. Be EXACT - extract ONLY what is explicitly stated.
+          let userPrompt = `Analyze this business scenario and extract metrics intelligently. Understand both EXPLICIT values and IMPLIED context.
 
-INPUT TEXT:
+INPUT TEXT TO ANALYZE:
 "${forecastText}"
 
-${forecastContext.location ? `\nIMPORTANT CONTEXT: Previous location mentioned was "${forecastContext.location}". If the current text mentions the city "${forecastContext.location.split(',')[0]}" without a state, use the full location "${forecastContext.location}".` : ''}
+${forecastContext.location ? `\n📍 LOCATION CONTEXT: Previously mentioned "${forecastContext.location}". If current text says "${forecastContext.location.split(',')[0]}" without state, use "${forecastContext.location}".` : ''}
 
-${forecastContext.previousInputs ? `\nPREVIOUS CONTEXT (for reference only):\n${forecastContext.previousInputs.substring(0, 200)}` : ''}
+${forecastContext.previousInputs ? `\n📋 PREVIOUS CONTEXT:\n${forecastContext.previousInputs.substring(0, 300)}` : ''}
 
-EXTRACTION EXAMPLES (follow these patterns exactly):
-- Input: "spending $20/day on ads in Greenville, South Carolina" 
-  → dailyAdSpend: 20, market: "Greenville, South Carolina"
-  
-- Input: "3 creatives running for TV mounting jobs"
-  → creatives: 3, services: ["TV mounting"]
-  
-- Input: "we have 2 techs available"
-  → techs: 2
+ANALYSIS EXAMPLES - Understand the intelligence level needed:
 
-Now extract from the INPUT TEXT above. Return ONLY valid JSON (no markdown, no code blocks):
+Example 1: "spending about $20 a day on ads in Greenville, South Carolina"
+→ dailyAdSpend: 20, market: "Greenville, South Carolina"
+(Extracts number despite "about", location exactly as stated)
+
+Example 2: "have three creatives running for TV mounting and camera mounting jobs"
+→ creatives: 3, services: ["TV mounting", "camera mounting"]
+(Extracts number and all services mentioned)
+
+Example 3: "we have 2 techs available"
+→ techs: 2
+(Explicit number stated)
+
+Example 4: "we have technicians on standby"
+→ techs: null
+(Understands: technicians EXIST but quantity is NOT stated. This is vague - team exists but number unknown, so return null for the number field)
+
+Example 5: "looking to acquire the first customers"
+→ leadToBookingRate: null, bookingToCompletedRate: null
+(Understands: early stage business, no operational data yet)
+
+YOUR TASK - Analyze the INPUT TEXT above:
+1. ✅ Find explicit numbers ("$20", "three", "3") and extract them
+2. ✅ Find location ("Greenville, South Carolina") and extract EXACTLY as written
+3. ✅ Find services ("TV mounting", "camera mounting") and extract as array
+4. 🧠 Understand vague statements:
+   - "technicians on standby" = team exists, number unknown → techs: null
+   - "looking to acquire customers" = early stage → rates: null
+   - "have [type]" without number = exists but quantity unknown → return null
+
+Return ONLY valid JSON (no markdown, no code blocks):
 
 {
   "dailyAdSpend": number or null,
   "services": array of strings or [],
-  "market": string with EXACT location format ("City, State") or null,
-  "techs": number or null,
+  "market": string with EXACT location ("City, State") or null,
+  "techs": number or null (null if vague like "on standby" without number),
   "jobsPerTechPerDay": number or null,
   "aov": number or null,
   "cpc": number or null,
@@ -1974,11 +2013,12 @@ Now extract from the INPUT TEXT above. Return ONLY valid JSON (no markdown, no c
   "creatives": number or null
 }
 
-VALIDATION CHECKLIST (verify before returning):
-✓ Location matches EXACTLY what was stated (including state)
-✓ All numbers are actual numbers (not strings with $ or %)
-✓ Services are exact phrases from the text
-✓ Null is used for anything not mentioned`;
+CHECKLIST:
+✓ Location EXACT (including state - don't change "South Carolina" to anything else)
+✓ Numbers extracted (handle "about", "around", word numbers)
+✓ Services exact phrases from text
+✓ Vague statements ("on standby") = null (team exists, quantity unknown)
+✓ Early stage mentions = null for operational rates`;
 
           const completion = await openai.chat.completions.create({
             messages: [
