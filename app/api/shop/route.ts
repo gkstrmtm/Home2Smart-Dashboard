@@ -91,7 +91,7 @@ export async function GET(request: Request) {
 
         // Get user's purchase history and preferences
         const trackingClient = getSupabaseDb1() || getSupabase();
-        let userHistory = [];
+        let userHistory: any[] = [];
         
         if (trackingClient) {
           try {
