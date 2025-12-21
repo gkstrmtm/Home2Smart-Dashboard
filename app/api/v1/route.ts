@@ -135,20 +135,20 @@ export async function GET(request: Request) {
       // === TRACKING ANALYTICS ENDPOINTS ===
       case 'revenue':
         // Get revenue stats from h2s_tracking_events (purchase events with revenue_amount)
-        const mainClient = getSupabase();
-        const db1Client = getSupabaseDb1();
-        const client = db1Client || mainClient;
+        // Use same pattern as backend/app/api/v1/route.ts but with correct schema fields
+        const revenueClient = getSupabaseDb1() || getSupabase();
         
-        if (!client) {
+        if (!revenueClient) {
           result = { total_revenue: 0, total_orders: 0, average_order_value: 0, revenue_last_30_days: 0, revenue_by_source: {} };
           break;
         }
         
-        const { data: purchaseEventsRevenue } = await client
+        // Query with both event_type and event_name for compatibility
+        const { data: purchaseEventsRevenue } = await revenueClient
           .from('h2s_tracking_events')
           .select('revenue_amount, event_ts, order_id, utm_source, utm_campaign, properties')
           .not('revenue_amount', 'is', null)
-          .eq('event_type', 'purchase');
+          .or('event_type.eq.purchase,event_name.eq.purchase');
         
         const totalRevenue = purchaseEventsRevenue?.reduce((sum, e) => sum + (parseFloat(e.revenue_amount) || 0), 0) || 0;
         const transactionCount = purchaseEventsRevenue?.length || 0;
@@ -158,7 +158,7 @@ export async function GET(request: Request) {
         const thirtyDaysAgo = new Date();
         thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
         const recentPurchases = purchaseEventsRevenue?.filter(e => 
-          new Date(e.event_ts || e.occurred_at) >= thirtyDaysAgo
+          new Date(e.event_ts) >= thirtyDaysAgo
         ) || [];
         const revenueLast30Days = recentPurchases.reduce((sum, e) => sum + (parseFloat(e.revenue_amount) || 0), 0);
         
