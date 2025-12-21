@@ -38,48 +38,6 @@ export async function GET(request: Request) {
   });
 }
 
-// Legacy GET handler for fn parameter (kept for backward compatibility)
-export async function GET_LEGACY(request: Request) {
-  const { searchParams } = new URL(request.url);
-  const fn = searchParams.get('fn');
-
-  if (!fn) {
-    // Redirect to main GET handler
-    return GET(request);
-  }
-
-  try {
-    let result;
-
-    switch (fn) {
-      case 'stats':
-        const { data: events } = await getSupabase()
-          .from('Meta_Pixel_Events')
-          .select('Event_ID, Event_Time, Session_ID, User_ID');
-        
-        const uniqueSessions = new Set(events?.map(e => e.Session_ID).filter(Boolean) || []).size;
-        const uniqueUsers = new Set(events?.map(e => e.User_ID).filter(Boolean) || []).size;
-        const totalEvents = events?.length || 0;
-        
-        result = {
-          unique_sessions: uniqueSessions,
-          unique_users: uniqueUsers,
-          total_events: totalEvents
-        };
-        break;
-
-      default:
-        result = { error: 'Unknown function' };
-    }
-
-    return NextResponse.json(result, { headers: corsHeaders() });
-
-  } catch (error: any) {
-    console.error('API Error:', error);
-    return NextResponse.json({ ok: false, error: error.message }, { status: 500, headers: corsHeaders() });
-  }
-}
-
 // Helper: Normalize email/phone for identity linking
 function normalizeIdentity(type: 'email' | 'phone', value: string | null | undefined): string | null {
   if (!value) return null;
