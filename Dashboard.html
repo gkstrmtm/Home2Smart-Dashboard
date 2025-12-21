@@ -9156,7 +9156,11 @@ async function loadRecommendationsForFilter() {
                 cpc: 15,
                 leadToBookingRate: 25,
                 bookingToCompletedRate: 85,
-                cancelRate: 5
+                cancelRate: 5,
+                // Extracted metadata fields (aligned with extraction schema)
+                market: null, // Location extracted from scenario (e.g., "Greenville, South Carolina")
+                services: [], // Services extracted from scenario (e.g., ["TV mounting", "camera mounting"])
+                creatives: null // Number of creatives extracted
             },
             // Store conversation context including location
             conversationContext: {
@@ -9958,8 +9962,22 @@ async function loadRecommendationsForFilter() {
                 }
                 
                 if (extracted.creatives !== null && extracted.creatives !== undefined && !isNaN(extracted.creatives) && extracted.creatives > 0) {
-                    // Note: creatives isn't in inputs, but we can store it for reference
+                    this.inputs.creatives = parseInt(extracted.creatives);
                     appliedItems.push('Creatives');
+                    appliedCount++;
+                }
+                
+                // Store extracted metadata (market, services) even if not directly used in calculations
+                if (extracted.market) {
+                    this.inputs.market = extracted.market;
+                    this.conversationContext.location = extracted.market; // Also update context
+                    appliedItems.push('Market/Location');
+                    appliedCount++;
+                }
+                
+                if (extracted.services && Array.isArray(extracted.services) && extracted.services.length > 0) {
+                    this.inputs.services = extracted.services;
+                    appliedItems.push('Services');
                     appliedCount++;
                 }
                 
@@ -10141,6 +10159,20 @@ async function loadRecommendationsForFilter() {
                     <div style="background: #f9fafb; border: 1px solid #e5e7eb; padding: 20px; border-radius: 8px;">
                         <h4 style="font-size: 16px; font-weight: 700; color: var(--cobalt); margin: 0 0 16px 0;">A) Markets / Scale</h4>
                         <div style="display: flex; flex-direction: column; gap: 12px;">
+                            ${i.market ? `
+                            <div style="background: #dbeafe; padding: 10px; border-radius: 6px; border: 1px solid #93c5fd;">
+                                <div style="font-size: 11px; font-weight: 600; color: #1e40af; margin-bottom: 4px;">📍 Market Location</div>
+                                <div style="font-size: 13px; color: #1e3a8a; font-weight: 600;">${i.market}</div>
+                                <div style="font-size: 10px; color: #3b82f6; margin-top: 4px;">Extracted from scenario</div>
+                            </div>
+                            ` : ''}
+                            ${i.services && i.services.length > 0 ? `
+                            <div style="background: #dbeafe; padding: 10px; border-radius: 6px; border: 1px solid #93c5fd;">
+                                <div style="font-size: 11px; font-weight: 600; color: #1e40af; margin-bottom: 4px;">🔧 Services</div>
+                                <div style="font-size: 12px; color: #1e3a8a;">${i.services.join(', ')}</div>
+                                <div style="font-size: 10px; color: #3b82f6; margin-top: 4px;">Extracted from scenario</div>
+                            </div>
+                            ` : ''}
                             <div>
                                 <label style="display: block; font-size: 12px; font-weight: 600; color: var(--cobalt); margin-bottom: 4px;">Cities Active</label>
                                 <input type="number" data-forecast-input="cities" value="${i.cities}" min="1" step="1" style="width: 100%; padding: 8px; border: 1px solid #e5e7eb; border-radius: 6px; font-size: 13px;">
