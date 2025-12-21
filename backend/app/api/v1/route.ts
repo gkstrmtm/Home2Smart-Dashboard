@@ -1891,6 +1891,134 @@ Be direct, constructive, and actionable. Keep each section concise (2-3 sentence
         }
         break;
 
+      case 'parseForecast':
+        // AI-powered forecast metric extraction with location context awareness
+        if (!openai) {
+          return NextResponse.json({ 
+            ok: false, 
+            error: 'OpenAI API not configured' 
+          }, { status: 500, headers: corsHeaders(request) });
+        }
+
+        const forecastText = body.text || '';
+        const forecastContext = body.context || { location: null, previousInputs: null };
+
+        if (!forecastText) {
+          return NextResponse.json({ 
+            ok: false, 
+            error: 'Missing text input' 
+          }, { status: 400, headers: corsHeaders(request) });
+        }
+
+        try {
+          // Build completely dynamic, universal prompt - works for ANY business, ANY location
+          let contextPrompt = `You are a universal business forecast metric extractor. Extract metrics from ANY business scenario, industry, brand, or location worldwide.
+
+CRITICAL EXTRACTION RULES:
+
+1. LOCATION PRECISION (WORLDWIDE):
+   - When ANY city is mentioned, ALWAYS include the state/province/region/country if mentioned
+   - Support ANY location format: "City, State", "City, ST", "City, Country", "City, Province", "City, Region"
+   - Examples: "Greenville, South Carolina", "Toronto, Ontario", "London, UK", "Sydney, NSW", "Dallas, TX"
+   - If only a city name is given without state, use previous context if available
+   - Pay attention to state/province abbreviations (SC, TX, CA, NY, ON, NSW, etc.) and full names
+   - Support international locations (Canada, UK, Australia, etc.)
+   - If previous context mentioned a location, use that as reference for ambiguous city names
+   - NEVER assume a location - only use what's explicitly stated or from clear context
+   - Be precise: "Greenville, South Carolina" is DIFFERENT from "Greenville, Texas" or "Greenville, North Carolina"
+
+2. BRAND/COMPANY DYNAMIC:
+   - Extract ANY brand, company, or business name mentioned
+   - Don't assume any specific industry or company type
+   - Work for ANY business: services, products, B2B, B2C, e-commerce, SaaS, local services, etc.
+
+3. SERVICES/PRODUCTS DYNAMIC:
+   - Extract ANY services, products, or offerings mentioned
+   - Don't limit to specific categories
+   - Return as array of service/product names exactly as mentioned
+   - Examples: ["TV Mount", "Camera Installation", "Plumbing", "Consulting", "Software License", "Training"]
+
+4. METRICS EXTRACTION (FLEXIBLE):
+   - Extract ALL numeric metrics mentioned
+   - Support various currencies (convert to number, assume USD if not specified)
+   - Be flexible with terminology:
+     * "techs", "workers", "employees", "installers", "staff" → techs
+     * "jobs", "orders", "appointments", "tasks", "projects" → jobsPerTechPerDay
+     * "AOV", "ticket size", "revenue per transaction", "order value" → aov
+     * "CPC", "cost per lead", "cost per acquisition", "CPA" → cpc`;
+
+          if (forecastContext.location) {
+            contextPrompt += `\n\nPREVIOUS LOCATION CONTEXT: "${forecastContext.location}". Use this as the primary reference when the city name alone is mentioned without a state.`;
+          }
+
+          if (forecastContext.previousInputs) {
+            contextPrompt += `\n\nPREVIOUS SCENARIO CONTEXT:\n${forecastContext.previousInputs.substring(0, 300)}`;
+          }
+
+          const extractionPrompt = `${contextPrompt}
+
+USER INPUT TO ANALYZE:
+${forecastText}
+
+Extract ALL mentioned metrics and return ONLY valid JSON (no markdown, no code blocks, no explanation):
+{
+  "dailyAdSpend": number or null (any currency, convert to number),
+  "services": array of service/product names as mentioned (e.g., ["TV Mount", "Camera Installation", "Plumbing", "Consulting"]) or [],
+  "market": "City, State/Province/Region" format with FULL location (e.g., "Greenville, South Carolina", "Toronto, Ontario", "London, UK", "Dallas, TX") or null - BE PRECISE,
+  "techs": number or null (workers, employees, technicians, installers, staff, etc.),
+  "jobsPerTechPerDay": number or null (jobs, orders, appointments, tasks, projects per worker per day),
+  "aov": number or null (average order value, ticket size, revenue per transaction),
+  "cpc": number or null (cost per click, cost per lead, cost per acquisition),
+  "leadToBookingRate": number or null (conversion rate, lead to appointment rate, %),
+  "bookingToCompletedRate": number or null (show rate, completion rate, fulfillment rate, %),
+  "cities": number or null (number of cities, markets, locations, regions),
+  "creatives": number or null (number of ads, campaigns, creatives, variations)
+}
+
+Remember: Be completely dynamic - work for ANY business, ANY location worldwide, ANY industry. Extract exactly what's mentioned, nothing more, nothing less.`;
+
+          const completion = await openai.chat.completions.create({
+            messages: [
+              { role: "system", content: "You are an expert at extracting business metrics from natural language. Always return valid JSON only, no markdown or code blocks." },
+              { role: "user", content: extractionPrompt }
+            ],
+            model: "gpt-4o",
+            response_format: { type: "json_object" },
+            temperature: 0.2
+          });
+
+          const content = completion.choices[0].message.content;
+          if (!content) {
+            throw new Error('Empty response from OpenAI');
+          }
+
+          const extracted = JSON.parse(content);
+          
+          // Validate and normalize the extracted data
+          const normalized = {
+            dailyAdSpend: extracted.dailyAdSpend ? parseFloat(extracted.dailyAdSpend) : null,
+            services: Array.isArray(extracted.services) ? extracted.services : [],
+            market: extracted.market ? String(extracted.market).trim() : null,
+            techs: extracted.techs ? parseInt(extracted.techs) : null,
+            jobsPerTechPerDay: extracted.jobsPerTechPerDay ? parseFloat(extracted.jobsPerTechPerDay) : null,
+            aov: extracted.aov ? parseFloat(extracted.aov) : null,
+            cpc: extracted.cpc ? parseFloat(extracted.cpc) : null,
+            leadToBookingRate: extracted.leadToBookingRate ? parseFloat(extracted.leadToBookingRate) : null,
+            bookingToCompletedRate: extracted.bookingToCompletedRate ? parseFloat(extracted.bookingToCompletedRate) : null,
+            cities: extracted.cities ? parseInt(extracted.cities) : null,
+            creatives: extracted.creatives ? parseInt(extracted.creatives) : null
+          };
+
+          result = { extracted: normalized };
+        } catch (error: any) {
+          console.error('parseForecast error:', error);
+          return NextResponse.json({ 
+            ok: false, 
+            error: `Failed to parse forecast: ${error.message}` 
+          }, { status: 500, headers: corsHeaders(request) });
+        }
+        break;
+
       case 'addTask':
         // Validation
         if (!body.title || !body.title.trim()) {

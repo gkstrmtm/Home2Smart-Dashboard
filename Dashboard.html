@@ -9158,6 +9158,11 @@ async function loadRecommendationsForFilter() {
                 bookingToCompletedRate: 85,
                 cancelRate: 5
             },
+            // Store conversation context including location
+            conversationContext: {
+                location: null, // e.g., "Greenville, South Carolina" or "Dallas, TX"
+                previousInputs: null // Last parsed scenario text for context
+            },
             
             updateStickyPositioning() {
                 // Centralized function to update sticky positioning to prevent overlap
@@ -9378,13 +9383,31 @@ async function loadRecommendationsForFilter() {
                 try {
                     const saved = localStorage.getItem('h2s_admin_forecast_inputs_v1');
                     if (saved) {
-                        const savedInputs = JSON.parse(saved);
-                        // Only override if saved values exist (preserve user changes)
-                        Object.keys(savedInputs).forEach(key => {
-                            if (savedInputs[key] !== undefined && savedInputs[key] !== null) {
-                                this.inputs[key] = savedInputs[key];
+                        const savedData = JSON.parse(saved);
+                        // Load inputs
+                        if (savedData.inputs) {
+                            Object.keys(savedData.inputs).forEach(key => {
+                                if (savedData.inputs[key] !== undefined && savedData.inputs[key] !== null) {
+                                    this.inputs[key] = savedData.inputs[key];
+                                }
+                            });
+                        } else {
+                            // Legacy format - just inputs object
+                            Object.keys(savedData).forEach(key => {
+                                if (savedData[key] !== undefined && savedData[key] !== null && key !== 'location') {
+                                    this.inputs[key] = savedData[key];
+                                }
+                            });
+                        }
+                        // Load conversation context
+                        if (savedData.context) {
+                            if (savedData.context.location) {
+                                this.conversationContext.location = savedData.context.location;
                             }
-                        });
+                            if (savedData.context.previousInputs) {
+                                this.conversationContext.previousInputs = savedData.context.previousInputs;
+                            }
+                        }
                     }
                 } catch (e) {
                     console.warn('Could not load saved forecast inputs', e);
@@ -9393,7 +9416,11 @@ async function loadRecommendationsForFilter() {
             
             saveToStorage() {
                 try {
-                    localStorage.setItem('h2s_admin_forecast_inputs_v1', JSON.stringify(this.inputs));
+                    // Save both inputs and conversation context
+                    localStorage.setItem('h2s_admin_forecast_inputs_v1', JSON.stringify({
+                        inputs: this.inputs,
+                        context: this.conversationContext
+                    }));
                 } catch (e) {
                     console.warn('Could not save forecast inputs', e);
                 }
@@ -9436,11 +9463,17 @@ async function loadRecommendationsForFilter() {
                 
                 // Show loading
                 resultEl.style.display = 'block';
-                resultEl.innerHTML = '<div style="padding: 12px; background: white; border-radius: 8px; border: 1px solid #bae6fd;"><div style="display: flex; align-items: center; gap: 8px;"><div class="spinner" style="width: 16px; height: 16px;"></div><span style="color: #075985; font-size: 13px;">Parsing scenario...</span></div></div>';
+                resultEl.innerHTML = '<div style="padding: 12px; background: white; border-radius: 8px; border: 1px solid #bae6fd;"><div style="display: flex; align-items: center; gap: 8px;"><div class="spinner" style="width: 16px; height: 16px;"></div><span style="color: #075985; font-size: 13px;">Parsing scenario with AI...</span></div></div>';
                 
                 try {
-                    // Parse natural language
-                    const extracted = this.extractForecastMetrics(text);
+                    // Use AI to extract metrics with location context awareness
+                    const extracted = await this.extractForecastMetricsWithAI(text);
+                    
+                    // Update conversation context with location if found
+                    if (extracted.market) {
+                        this.conversationContext.location = extracted.market;
+                    }
+                    this.conversationContext.previousInputs = text;
                     
                     // Show extracted values for confirmation
                     const extractedSummary = this.formatExtractedMetrics(extracted);
@@ -9470,6 +9503,91 @@ async function loadRecommendationsForFilter() {
                     }
                 } catch (error) {
                     resultEl.innerHTML = `<div style="padding: 12px; background: #fef2f2; border-radius: 8px; border: 1px solid #fecaca; color: #991b1b; font-size: 13px;">Error parsing: ${error.message}</div>`;
+                }
+            },
+            
+            async extractForecastMetricsWithAI(text) {
+                // Build completely dynamic, context-aware prompt
+                let contextPrompt = `You are a universal business forecast metric extractor. Extract metrics from ANY business scenario, industry, brand, or location.
+
+CRITICAL EXTRACTION RULES:
+1. LOCATION PRECISION:
+   - When ANY city is mentioned, ALWAYS include the state/province/region if mentioned (e.g., "Greenville, South Carolina" NOT just "Greenville")
+   - Support ANY location format: "City, State", "City, ST", "City, Country", "City, Province", etc.
+   - If only a city name is given without state, use previous context if available
+   - Pay attention to state abbreviations (SC, TX, CA, NY, FL, etc.) and full state names
+   - Support international locations (e.g., "Toronto, Ontario", "London, UK")
+   - If previous context mentioned a location, use that as reference for ambiguous city names
+   - NEVER assume a location - only use what's explicitly stated or from clear context
+
+2. BRAND/COMPANY DYNAMIC:
+   - Extract ANY brand, company, or business name mentioned
+   - Don't assume any specific industry or company
+   - Work for ANY business type: services, products, B2B, B2C, etc.
+
+3. SERVICES/PRODUCTS DYNAMIC:
+   - Extract ANY services, products, or offerings mentioned
+   - Don't limit to specific categories
+   - Return as array of service/product names as mentioned
+
+4. METRICS EXTRACTION:
+   - Extract ALL numeric metrics mentioned (ad spend, team size, rates, etc.)
+   - Support various currencies and units
+   - Be flexible with terminology (e.g., "techs", "workers", "employees", "installers", etc.)`;
+
+                if (this.conversationContext.location) {
+                    contextPrompt += `\n\nPREVIOUS LOCATION CONTEXT: "${this.conversationContext.location}". Use this as the primary reference when the city name alone is mentioned without a state.`;
+                }
+
+                if (this.conversationContext.previousInputs) {
+                    contextPrompt += `\n\nPREVIOUS SCENARIO CONTEXT:\n${this.conversationContext.previousInputs.substring(0, 300)}`;
+                }
+
+                const prompt = `${contextPrompt}
+
+USER INPUT TO ANALYZE:
+${text}
+
+Extract ALL mentioned metrics and return ONLY valid JSON (no markdown, no code blocks):
+{
+  "dailyAdSpend": number or null (any currency, convert to number),
+  "services": array of service/product names as mentioned (e.g., ["TV Mount", "Camera Installation", "Plumbing", "Consulting"]) or [],
+  "market": "City, State/Province/Region" format with FULL location (e.g., "Greenville, South Carolina", "Toronto, Ontario", "London, UK", "Dallas, TX") or null - BE PRECISE,
+  "techs": number or null (workers, employees, technicians, installers, etc.),
+  "jobsPerTechPerDay": number or null (jobs, orders, appointments, tasks per worker per day),
+  "aov": number or null (average order value, ticket size, revenue per transaction),
+  "cpc": number or null (cost per click, cost per lead, cost per acquisition),
+  "leadToBookingRate": number or null (conversion rate, lead to appointment rate, %),
+  "bookingToCompletedRate": number or null (show rate, completion rate, fulfillment rate, %),
+  "cities": number or null (number of cities, markets, locations, regions),
+  "creatives": number or null (number of ads, campaigns, creatives, variations)
+}
+
+Remember: Be completely dynamic - work for ANY business, ANY location, ANY industry. Extract exactly what's mentioned, nothing more, nothing less.`;
+
+                try {
+                    const response = await fetch(`${API_URL}?action=parseForecast`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            text: text,
+                            context: this.conversationContext
+                        })
+                    });
+
+                    if (response.ok) {
+                        const data = await response.json();
+                        if (data.ok && data.extracted) {
+                            return data.extracted;
+                        }
+                    }
+                    
+                    // Fallback to regex-based extraction if API fails
+                    console.warn('AI extraction failed, using regex fallback');
+                    return this.extractForecastMetrics(text);
+                } catch (error) {
+                    console.warn('AI extraction error, using regex fallback:', error);
+                    return this.extractForecastMetrics(text);
                 }
             },
             
@@ -9504,35 +9622,75 @@ async function loadRecommendationsForFilter() {
                     }
                 }
                 
-                // Extract services mentioned
-                const serviceKeywords = {
-                    'TV Mount': ['tv mount', 'tv mounting', 'television mount'],
-                    'Cameras': ['camera', 'cameras', 'security camera', 'camera install'],
-                    'Doorbell': ['doorbell', 'doorbell camera', 'ring'],
-                    'WiFi': ['wifi', 'wi-fi', 'network', 'router', 'mesh'],
-                    'Bundle': ['bundle', 'package', 'multiple services']
-                };
-                Object.keys(serviceKeywords).forEach(service => {
-                    serviceKeywords[service].forEach(keyword => {
-                        if (lower.includes(keyword)) {
-                            if (!extracted.services.includes(service)) {
-                                extracted.services.push(service);
-                            }
+                // Extract services mentioned - dynamic approach (extract any service/product mentioned)
+                // Look for common patterns: "for X", "doing X", "X services", "X jobs", etc.
+                const servicePatterns = [
+                    /(?:for|doing|offering|providing|selling)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)*)\s+(?:services?|jobs?|installations?|work)/gi,
+                    /([A-Z][a-z]+(?:\s+[A-Z][a-z]+)*)\s+(?:mounting|installation|service|repair|consulting)/gi,
+                    /(?:services?|products?):\s*([A-Z][a-z]+(?:\s+[A-Z][a-z]+)*(?:\s*,\s*[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*)*)/gi
+                ];
+                
+                servicePatterns.forEach(pattern => {
+                    const matches = [...text.matchAll(pattern)];
+                    matches.forEach(match => {
+                        const service = match[1].trim();
+                        if (service && service.length > 2 && !extracted.services.includes(service)) {
+                            extracted.services.push(service);
                         }
                     });
                 });
                 
-                // Extract market/location
-                const marketPatterns = [
-                    /(?:in|at|for)\s+([A-Z][a-z]+(?:\s*,\s*[A-Z]{2})?)/g,
-                    /(Dallas|Houston|Austin|San Antonio|Fort Worth|Plano|Arlington)(?:\s*,\s*TX)?/gi
+                // Also check for comma-separated service lists
+                const serviceListPattern = /(?:services?|products?|offerings?):\s*([^,]+(?:,\s*[^,]+)+)/i;
+                const listMatch = text.match(serviceListPattern);
+                if (listMatch) {
+                    const services = listMatch[1].split(',').map(s => s.trim()).filter(s => s.length > 2);
+                    services.forEach(service => {
+                        if (!extracted.services.includes(service)) {
+                            extracted.services.push(service);
+                        }
+                    });
+                }
+                
+                // Extract market/location - improved to handle states properly
+                // First try to match "City, State" or "City, ST" format
+                const locationPatterns = [
+                    // Full format: "in Greenville, South Carolina" or "Greenville, SC"
+                    /(?:in|at|for)\s+([A-Z][a-zA-Z\s]+?),\s*([A-Z][a-zA-Z]+|[A-Z]{2})\b/gi,
+                    // Direct mention: "Greenville, South Carolina" or "Greenville, SC"
+                    /\b([A-Z][a-zA-Z\s]+?),\s*([A-Z][a-zA-Z]+|[A-Z]{2})\b/g
                 ];
-                for (const pattern of marketPatterns) {
+                
+                let locationFound = false;
+                for (const pattern of locationPatterns) {
                     const matches = [...text.matchAll(pattern)];
                     if (matches.length > 0) {
-                        extracted.market = matches[0][1] + (matches[0][1].includes(',') ? '' : ', TX');
+                        const city = matches[0][1].trim();
+                        const state = matches[0][2].trim();
+                        // Use previous context if we have it and city matches
+                        if (this.conversationContext.location && city.toLowerCase().includes(this.conversationContext.location.split(',')[0].toLowerCase())) {
+                            extracted.market = this.conversationContext.location;
+                        } else {
+                            extracted.market = `${city}, ${state}`;
+                        }
+                        locationFound = true;
                         break;
                     }
+                }
+                
+                // If no full format found, look for city names and use context if available
+                if (!locationFound) {
+                    // Check if we have previous location context and the city name appears
+                    if (this.conversationContext.location) {
+                        const prevCity = this.conversationContext.location.split(',')[0].toLowerCase();
+                        const cityPattern = new RegExp(`\\b${prevCity}\\b`, 'i');
+                        if (cityPattern.test(text)) {
+                            extracted.market = this.conversationContext.location;
+                            locationFound = true;
+                        }
+                    }
+                    
+                    // Don't default to any specific location - only use what's explicitly mentioned or from context
                 }
                 
                 // Extract number of techs
