@@ -1911,80 +1911,83 @@ Be direct, constructive, and actionable. Keep each section concise (2-3 sentence
         }
 
         try {
-          // Build completely dynamic, universal prompt - works for ANY business, ANY location
-          let contextPrompt = `You are a universal business forecast metric extractor. Extract metrics from ANY business scenario, industry, brand, or location worldwide.
+          // REBUILT FROM SCRATCH: Ultra-precise extraction with explicit examples and validation
+          const systemPrompt = `You are a precision-focused business metric extractor. Your ONLY job is to extract EXACTLY what is stated in the user's input. NEVER guess, assume, or infer anything.
 
-CRITICAL EXTRACTION RULES:
+CRITICAL RULES:
+1. LOCATION EXTRACTION - HIGHEST PRIORITY:
+   - If the text says "Greenville, South Carolina" → return "Greenville, South Carolina" (EXACT)
+   - If the text says "Dallas, TX" → return "Dallas, TX" (EXACT)
+   - If the text says "in Greenville" and previous context was "Greenville, South Carolina" → return "Greenville, South Carolina"
+   - NEVER change the state/province mentioned
+   - NEVER default to a different state (e.g., don't change "South Carolina" to "TX")
+   - If location is ambiguous and no context exists, return null (don't guess)
 
-1. LOCATION PRECISION (WORLDWIDE):
-   - When ANY city is mentioned, ALWAYS include the state/province/region/country if mentioned
-   - Support ANY location format: "City, State", "City, ST", "City, Country", "City, Province", "City, Region"
-   - Examples: "Greenville, South Carolina", "Toronto, Ontario", "London, UK", "Sydney, NSW", "Dallas, TX"
-   - If only a city name is given without state, use previous context if available
-   - Pay attention to state/province abbreviations (SC, TX, CA, NY, ON, NSW, etc.) and full names
-   - Support international locations (Canada, UK, Australia, etc.)
-   - If previous context mentioned a location, use that as reference for ambiguous city names
-   - NEVER assume a location - only use what's explicitly stated or from clear context
-   - Be precise: "Greenville, South Carolina" is DIFFERENT from "Greenville, Texas" or "Greenville, North Carolina"
+2. NUMERIC EXTRACTION:
+   - Extract numbers ONLY (remove $, %, commas)
+   - "$20/day" → 20 (number)
+   - "25%" → 25 (number, not string)
+   - "3 techs" → 3 (number)
 
-2. BRAND/COMPANY DYNAMIC:
-   - Extract ANY brand, company, or business name mentioned
-   - Don't assume any specific industry or company type
-   - Work for ANY business: services, products, B2B, B2C, e-commerce, SaaS, local services, etc.
+3. SERVICES EXTRACTION:
+   - Extract service names EXACTLY as written
+   - "TV mounting and camera mounting" → ["TV mounting", "camera mounting"]
+   - Preserve capitalization and wording
 
-3. SERVICES/PRODUCTS DYNAMIC:
-   - Extract ANY services, products, or offerings mentioned
-   - Don't limit to specific categories
-   - Return as array of service/product names exactly as mentioned
-   - Examples: ["TV Mount", "Camera Installation", "Plumbing", "Consulting", "Software License", "Training"]
+4. NULL HANDLING:
+   - If a metric is NOT mentioned → return null
+   - If a metric is mentioned but unclear → return null
+   - NEVER return 0, empty string, or default values`;
+          
+          let userPrompt = `Extract metrics from this business scenario. Be EXACT - extract ONLY what is explicitly stated.
 
-4. METRICS EXTRACTION (FLEXIBLE):
-   - Extract ALL numeric metrics mentioned
-   - Support various currencies (convert to number, assume USD if not specified)
-   - Be flexible with terminology:
-     * "techs", "workers", "employees", "installers", "staff" → techs
-     * "jobs", "orders", "appointments", "tasks", "projects" → jobsPerTechPerDay
-     * "AOV", "ticket size", "revenue per transaction", "order value" → aov
-     * "CPC", "cost per lead", "cost per acquisition", "CPA" → cpc`;
+INPUT TEXT:
+"${forecastText}"
 
-          if (forecastContext.location) {
-            contextPrompt += `\n\nPREVIOUS LOCATION CONTEXT: "${forecastContext.location}". Use this as the primary reference when the city name alone is mentioned without a state.`;
-          }
+${forecastContext.location ? `\nIMPORTANT CONTEXT: Previous location mentioned was "${forecastContext.location}". If the current text mentions the city "${forecastContext.location.split(',')[0]}" without a state, use the full location "${forecastContext.location}".` : ''}
 
-          if (forecastContext.previousInputs) {
-            contextPrompt += `\n\nPREVIOUS SCENARIO CONTEXT:\n${forecastContext.previousInputs.substring(0, 300)}`;
-          }
+${forecastContext.previousInputs ? `\nPREVIOUS CONTEXT (for reference only):\n${forecastContext.previousInputs.substring(0, 200)}` : ''}
 
-          const extractionPrompt = `${contextPrompt}
+EXTRACTION EXAMPLES (follow these patterns exactly):
+- Input: "spending $20/day on ads in Greenville, South Carolina" 
+  → dailyAdSpend: 20, market: "Greenville, South Carolina"
+  
+- Input: "3 creatives running for TV mounting jobs"
+  → creatives: 3, services: ["TV mounting"]
+  
+- Input: "we have 2 techs available"
+  → techs: 2
 
-USER INPUT TO ANALYZE:
-${forecastText}
+Now extract from the INPUT TEXT above. Return ONLY valid JSON (no markdown, no code blocks):
 
-Extract ALL mentioned metrics and return ONLY valid JSON (no markdown, no code blocks, no explanation):
 {
-  "dailyAdSpend": number or null (any currency, convert to number),
-  "services": array of service/product names as mentioned (e.g., ["TV Mount", "Camera Installation", "Plumbing", "Consulting"]) or [],
-  "market": "City, State/Province/Region" format with FULL location (e.g., "Greenville, South Carolina", "Toronto, Ontario", "London, UK", "Dallas, TX") or null - BE PRECISE,
-  "techs": number or null (workers, employees, technicians, installers, staff, etc.),
-  "jobsPerTechPerDay": number or null (jobs, orders, appointments, tasks, projects per worker per day),
-  "aov": number or null (average order value, ticket size, revenue per transaction),
-  "cpc": number or null (cost per click, cost per lead, cost per acquisition),
-  "leadToBookingRate": number or null (conversion rate, lead to appointment rate, %),
-  "bookingToCompletedRate": number or null (show rate, completion rate, fulfillment rate, %),
-  "cities": number or null (number of cities, markets, locations, regions),
-  "creatives": number or null (number of ads, campaigns, creatives, variations)
+  "dailyAdSpend": number or null,
+  "services": array of strings or [],
+  "market": string with EXACT location format ("City, State") or null,
+  "techs": number or null,
+  "jobsPerTechPerDay": number or null,
+  "aov": number or null,
+  "cpc": number or null,
+  "leadToBookingRate": number or null,
+  "bookingToCompletedRate": number or null,
+  "cities": number or null,
+  "creatives": number or null
 }
 
-Remember: Be completely dynamic - work for ANY business, ANY location worldwide, ANY industry. Extract exactly what's mentioned, nothing more, nothing less.`;
+VALIDATION CHECKLIST (verify before returning):
+✓ Location matches EXACTLY what was stated (including state)
+✓ All numbers are actual numbers (not strings with $ or %)
+✓ Services are exact phrases from the text
+✓ Null is used for anything not mentioned`;
 
           const completion = await openai.chat.completions.create({
             messages: [
-              { role: "system", content: "You are an expert at extracting business metrics from natural language. Always return valid JSON only, no markdown or code blocks." },
-              { role: "user", content: extractionPrompt }
+              { role: "system", content: systemPrompt },
+              { role: "user", content: userPrompt }
             ],
             model: "gpt-4o",
             response_format: { type: "json_object" },
-            temperature: 0.2
+            temperature: 0.0  // Zero temperature for maximum precision and consistency
           });
 
           const content = completion.choices[0].message.content;
@@ -1994,20 +1997,103 @@ Remember: Be completely dynamic - work for ANY business, ANY location worldwide,
 
           const extracted = JSON.parse(content);
           
-          // Validate and normalize the extracted data
-          const normalized = {
-            dailyAdSpend: extracted.dailyAdSpend ? parseFloat(extracted.dailyAdSpend) : null,
-            services: Array.isArray(extracted.services) ? extracted.services : [],
-            market: extracted.market ? String(extracted.market).trim() : null,
-            techs: extracted.techs ? parseInt(extracted.techs) : null,
-            jobsPerTechPerDay: extracted.jobsPerTechPerDay ? parseFloat(extracted.jobsPerTechPerDay) : null,
-            aov: extracted.aov ? parseFloat(extracted.aov) : null,
-            cpc: extracted.cpc ? parseFloat(extracted.cpc) : null,
-            leadToBookingRate: extracted.leadToBookingRate ? parseFloat(extracted.leadToBookingRate) : null,
-            bookingToCompletedRate: extracted.bookingToCompletedRate ? parseFloat(extracted.bookingToCompletedRate) : null,
-            cities: extracted.cities ? parseInt(extracted.cities) : null,
-            creatives: extracted.creatives ? parseInt(extracted.creatives) : null
+          // REBUILT: Strict validation with location verification
+          const normalizeNumber = (val: any): number | null => {
+            if (val === null || val === undefined || val === '') return null;
+            const num = typeof val === 'string' ? parseFloat(val.replace(/[^0-9.-]/g, '')) : parseFloat(val);
+            return isNaN(num) ? null : num;
           };
+          
+          const normalizeInteger = (val: any): number | null => {
+            if (val === null || val === undefined || val === '') return null;
+            const num = typeof val === 'string' ? parseInt(val.replace(/[^0-9-]/g, ''), 10) : parseInt(val, 10);
+            return isNaN(num) ? null : num;
+          };
+          
+          // CRITICAL: Verify location matches what was mentioned in the text
+          let verifiedMarket = null;
+          if (extracted.market && typeof extracted.market === 'string') {
+            const marketStr = extracted.market.trim();
+            const lowerText = forecastText.toLowerCase();
+            const lowerMarket = marketStr.toLowerCase();
+            
+            // Check if the extracted location actually appears in the input text
+            const cityMatch = marketStr.split(',')[0].toLowerCase();
+            const stateMatch = marketStr.split(',')[1]?.trim().toLowerCase();
+            
+            // Verify the state/province mentioned in text matches what was extracted
+            if (stateMatch) {
+              // Check if the state appears in the text
+              const stateInText = lowerText.includes(stateMatch) || 
+                                 lowerText.includes(stateMatch.substring(0, 2)); // Check abbreviation
+              
+              if (stateInText || forecastContext.location?.toLowerCase() === lowerMarket) {
+                verifiedMarket = marketStr;
+              } else {
+                // State doesn't match - check if we have context
+                if (forecastContext.location && cityMatch === forecastContext.location.split(',')[0].toLowerCase()) {
+                  verifiedMarket = forecastContext.location; // Use context location
+                  console.warn(`Location mismatch: extracted "${marketStr}" but using context "${forecastContext.location}"`);
+                } else {
+                  // Try to find the actual location mentioned in text
+                  const locationPatterns = [
+                    new RegExp(`(${cityMatch}[^,]*,\\s*[A-Z][a-zA-Z]+)`, 'i'),
+                    new RegExp(`(${cityMatch}[^,]*,\\s*[A-Z]{2})`, 'i')
+                  ];
+                  
+                  for (const pattern of locationPatterns) {
+                    const match = forecastText.match(pattern);
+                    if (match) {
+                      verifiedMarket = match[1].trim();
+                      console.warn(`Corrected location from "${marketStr}" to "${verifiedMarket}" based on text`);
+                      break;
+                    }
+                  }
+                  
+                  if (!verifiedMarket) {
+                    verifiedMarket = marketStr; // Fallback to extracted (but log warning)
+                    console.warn(`Could not verify location "${marketStr}" in text`);
+                  }
+                }
+              }
+            } else {
+              verifiedMarket = marketStr; // No state, use as-is
+            }
+          }
+          
+          const normalized = {
+            dailyAdSpend: normalizeNumber(extracted.dailyAdSpend),
+            services: Array.isArray(extracted.services) 
+              ? extracted.services
+                  .filter((s: any) => s && typeof s === 'string' && s.trim().length > 0)
+                  .map((s: string) => s.trim())
+              : [],
+            market: verifiedMarket,
+            techs: normalizeInteger(extracted.techs),
+            jobsPerTechPerDay: normalizeNumber(extracted.jobsPerTechPerDay),
+            aov: normalizeNumber(extracted.aov),
+            cpc: normalizeNumber(extracted.cpc),
+            leadToBookingRate: normalizeNumber(extracted.leadToBookingRate),
+            bookingToCompletedRate: normalizeNumber(extracted.bookingToCompletedRate),
+            cities: normalizeInteger(extracted.cities),
+            creatives: normalizeInteger(extracted.creatives)
+          };
+          
+          // Validate percentages are in valid range
+          if (normalized.leadToBookingRate !== null && (normalized.leadToBookingRate < 0 || normalized.leadToBookingRate > 100)) {
+            normalized.leadToBookingRate = Math.max(0, Math.min(100, normalized.leadToBookingRate));
+          }
+          if (normalized.bookingToCompletedRate !== null && (normalized.bookingToCompletedRate < 0 || normalized.bookingToCompletedRate > 100)) {
+            normalized.bookingToCompletedRate = Math.max(0, Math.min(100, normalized.bookingToCompletedRate));
+          }
+          
+          // Log extraction for debugging
+          console.log('[parseForecast] Extraction result:', {
+            input: forecastText.substring(0, 100),
+            extractedMarket: extracted.market,
+            verifiedMarket: normalized.market,
+            contextLocation: forecastContext.location
+          });
 
           result = { extracted: normalized };
         } catch (error: any) {
