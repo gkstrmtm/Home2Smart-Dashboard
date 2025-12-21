@@ -6,7 +6,7 @@ let supabaseInstanceDb1: SupabaseClient | null = null;
 export function getSupabase(): SupabaseClient {
   if (!supabaseInstance) {
     const supabaseUrl = process.env.SUPABASE_URL;
-    const supabaseServiceKey = process.env.SUPABASE_SERVICE_KEY;
+    const supabaseServiceKey = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
 
     if (!supabaseUrl || !supabaseServiceKey) {
       throw new Error(`Missing Supabase credentials: URL=${!!supabaseUrl}, KEY=${!!supabaseServiceKey}`);
