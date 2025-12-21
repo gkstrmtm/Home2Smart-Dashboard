@@ -143,7 +143,8 @@ export async function POST(request: Request) {
     // Extract event data
     const eventName = body.event_name || body.event_type || body.Event_Type || 'page_view';
     const eventTs = body.occurred_at || body.event_time || body.Event_Time || new Date().toISOString();
-    const sessionId = body.session_id || body.Session_ID || null;
+    // Generate session_id if not provided (database requires NOT NULL)
+    const sessionId = body.session_id || body.Session_ID || crypto.randomUUID();
     
     // Extract customer identity (for linking)
     const customerEmail = normalizeIdentity('email', body.customer_email || body.Customer_Email);
