@@ -916,11 +916,11 @@
                 <h1 class="header-title">Learning Analytics</h1>
                 <div style="display: flex; align-items: center; gap: 12px;">
                     <div id="connectionStatus" style="font-size: 11px; font-weight: 600; color: rgba(255,255,255,0.4); text-transform: uppercase; letter-spacing: 0.5px; display: flex; align-items: center; gap: 6px;">
-                        <span style="width: 6px; height: 6px; background: #fbbf24; border-radius: 50%;"></span> Demo Mode
+                        <span style="width: 6px; height: 6px; background: #00ff88; border-radius: 50%; box-shadow: 0 0 8px #00ff88;"></span> System Online
                     </div>
                     <div class="va-selector-wrapper">
                         <select id="vaSelector" class="va-selector">
-                            <option value="DEMO">📊 Demo Profile</option>
+                            <option value="">Select VA...</option>
                             <option value="ROSEL">Rosel</option>
                         </select>
                     </div>
@@ -1038,14 +1038,17 @@
         const API_URL = 'https://backend-tabari-ropers-projects-6f2e090b.vercel.app/api/v1';
         
         // Current VA selection
-        let currentVA = 'DEMO';
+        let currentVA = '';
         
         // Tab Switching Logic
-        function switchTab(tabId) {
+        window.switchTab = function switchTab(tabId) {
+            console.log('Switching to tab:', tabId);
+            
             // Update buttons
             document.querySelectorAll('.nav-tab').forEach(btn => {
                 btn.classList.remove('active');
-                if (btn.onclick.toString().includes(tabId)) {
+                const onclickAttr = btn.getAttribute('onclick');
+                if (onclickAttr && onclickAttr.includes("'" + tabId + "'")) {
                     btn.classList.add('active');
                 }
             });
@@ -1054,15 +1057,22 @@
             document.querySelectorAll('.tab-pane').forEach(pane => {
                 pane.classList.remove('active');
             });
-            document.getElementById('tab-' + tabId).classList.add('active');
+            
+            const targetPane = document.getElementById('tab-' + tabId);
+            if (targetPane) {
+                targetPane.classList.add('active');
+            } else {
+                console.error('Tab pane not found:', 'tab-' + tabId);
+            }
             
             // Re-render canvas if switching to overview (fix canvas size issues)
-            if (tabId === 'overview') {
+            if (tabId === 'overview' && typeof initBrainMap === 'function') {
                 setTimeout(initBrainMap, 50);
             }
         }
         
-        // Demo Data
+        // Demo Data - REMOVED
+        /*
         const DEMO_DATA = {
             completions: [
                 {
@@ -1184,6 +1194,7 @@
                 { Date: '2025-11-15', Task_Description: 'Smart home automation hub setup for Johnson residence', Hours: 4 }
             ]
         };
+        */
         
         // VA Selector Event
         document.getElementById('vaSelector').addEventListener('change', (e) => {
@@ -1198,9 +1209,10 @@
             const statusEl = document.getElementById('connectionStatus');
             
             // 1. Set Initial Status & Loading States
-            if (currentVA === 'DEMO') {
-                statusEl.innerHTML = '<span style="width: 6px; height: 6px; background: #fbbf24; border-radius: 50%;"></span> Demo Mode';
-                statusEl.style.color = 'rgba(255,255,255,0.4)';
+            if (!currentVA || currentVA.trim() === '') {
+                statusEl.innerHTML = '<span style="width: 6px; height: 6px; background: #fbbf24; border-radius: 50%;"></span> Select VA';
+                statusEl.style.color = '#fbbf24';
+                return;
             } else {
                 statusEl.innerHTML = '<span style="width: 6px; height: 6px; background: #fbbf24; border-radius: 50%; animation: pulse 1s infinite;"></span> Connecting...';
                 statusEl.style.color = '#fbbf24';
@@ -1236,7 +1248,7 @@
             try {
                 // Explicit Health Check: Verify connectivity and data existence
                 // We use a slightly longer timeout for the initial check to allow for cold starts
-                const healthCheck = await safeFetch(`${API_URL}?action=trainingCompletions&vaName=${currentVA}`, 8000)
+                const healthCheck = await safeFetch(`${API_URL}?action=trainingCompletions&vaName=${encodeURIComponent(currentVA)}`, 8000)
                     .then(r => r.json())
                     .catch(e => null);
 
@@ -1265,7 +1277,7 @@
             }
             
             // 3. Update Status Indicator based on Health Check
-            if (currentVA !== 'DEMO') {
+            if (currentVA) {
                 const latency = Date.now() - startTime;
                 
                 if (!isOnline) {
@@ -1319,19 +1331,16 @@
         
         // Load Skill Mastery Matrix
         async function loadSkillMatrix() {
+            if (!currentVA) return;
+            
             let completions = [];
-
-            if (currentVA === 'DEMO') {
-                completions = DEMO_DATA.completions;
-            } else {
-                try {
-                    const res = await safeFetch(`${API_URL}?action=trainingCompletions&vaName=${currentVA}`);
-                    const data = await res.json();
-                    completions = data.ok ? data.completions : [];
-                } catch (err) {
-                    console.error('Failed to load skill matrix:', err);
-                    completions = [];
-                }
+            try {
+                const res = await safeFetch(`${API_URL}?action=trainingCompletions&vaName=${encodeURIComponent(currentVA)}`);
+                const data = await res.json();
+                completions = data.ok ? data.completions : [];
+            } catch (err) {
+                console.error('Failed to load skill matrix:', err);
+                completions = [];
             }
 
             // Define curriculum categories (same as in recommendations)
@@ -1351,14 +1360,22 @@
 
                 completions.forEach(c => {
                     try {
-                        const concepts = JSON.parse(c.AI_Extracted_Concepts || '[]');
+                        // Handle both array of strings and array of objects
+                        const conceptsRaw = c.AI_Extracted_Concepts || '[]';
+                        const concepts = typeof conceptsRaw === 'string' ? JSON.parse(conceptsRaw) : conceptsRaw;
                         const confidence = c.AI_Confidence_Score || 70;
 
+                        if (!Array.isArray(concepts)) return;
+                        
                         concepts.forEach(concept => {
+                            // Handle both string and object formats
+                            const conceptName = typeof concept === 'string' ? concept : (concept.skill || concept.name || concept);
+                            if (!conceptName) return;
+                            
                             // Check if concept matches any keyword in this category
                             const matches = keywords.some(keyword => 
-                                concept.toLowerCase().includes(keyword.toLowerCase()) ||
-                                keyword.toLowerCase().includes(concept.toLowerCase())
+                                conceptName.toLowerCase().includes(keyword.toLowerCase()) ||
+                                keyword.toLowerCase().includes(conceptName.toLowerCase())
                             );
 
                             if (matches) {
@@ -1392,9 +1409,12 @@
                 return;
             }
 
+            // Store skill matrix data globally
+            window.skillMatrixData = { categoryScores, completions, categories };
+            
             // Render skill matrix
-            const html = Object.entries(categoryScores).map(([category, data]) => `
-                <div class="skill-matrix-item">
+            const html = Object.entries(categoryScores).map(([category, data], index) => `
+                <div class="skill-matrix-item" onclick="showSkillMatrixDetails('${category}')" style="cursor: pointer;">
                     <div class="skill-matrix-header">
                         <span class="skill-category-name">${category}</span>
                         <span class="skill-score ${data.level}">${data.score}%</span>
@@ -1406,6 +1426,7 @@
                         <span>${data.skillCount} skills tracked</span>
                         <span>${data.level === 'strong' ? ' Proficient' : data.level === 'developing' ? ' Developing' : ' Learning'}</span>
                     </div>
+                    <div style="margin-top: 8px; font-size: 11px; color: rgba(255,255,255,0.4); text-transform: uppercase; letter-spacing: 0.5px;">Click for details →</div>
                 </div>
             `).join('');
 
@@ -1428,20 +1449,16 @@
 
         // Load Stats
         async function loadStats() {
-            let completions = [];
+            if (!currentVA) return;
             
-            if (currentVA === 'DEMO') {
-                completions = DEMO_DATA.completions;
-            } else {
-                try {
-                    const res = await safeFetch(`${API_URL}?action=trainingCompletions&vaName=${currentVA}`);
-                    const data = await res.json();
-                    completions = data.ok ? data.completions : [];
-                } catch (err) {
-                    console.error('Failed to load stats:', err);
-                    // Fallback to 0/Empty on error
-                    completions = [];
-                }
+            let completions = [];
+            try {
+                const res = await safeFetch(`${API_URL}?action=trainingCompletions&vaName=${encodeURIComponent(currentVA)}`);
+                const data = await res.json();
+                completions = data.ok ? data.completions : [];
+            } catch (err) {
+                console.error('Failed to load stats:', err);
+                completions = [];
             }
             
             const totalTrainings = completions.length;
@@ -1452,9 +1469,20 @@
             const uniqueSkills = new Set();
             completions.forEach(c => {
                 try {
-                    const concepts = JSON.parse(c.AI_Extracted_Concepts || '[]');
-                    concepts.forEach(concept => uniqueSkills.add(concept));
-                } catch (e) {}
+                    // Handle both array of strings and array of objects
+                    const conceptsRaw = c.AI_Extracted_Concepts || '[]';
+                    const concepts = typeof conceptsRaw === 'string' ? JSON.parse(conceptsRaw) : conceptsRaw;
+                    
+                    if (Array.isArray(concepts)) {
+                        concepts.forEach(concept => {
+                            // Handle both string and object formats
+                            const conceptName = typeof concept === 'string' ? concept : (concept.skill || concept.name || concept);
+                            if (conceptName) uniqueSkills.add(conceptName);
+                        });
+                    }
+                } catch (e) {
+                    console.warn('Failed to parse concepts:', e, c.AI_Extracted_Concepts);
+                }
             });
             
             document.getElementById('statTrainings').textContent = totalTrainings;
@@ -1510,30 +1538,39 @@
         
         // Load Skills
         async function loadSkills() {
-            let completions = [];
+            if (!currentVA) return;
             
-            if (currentVA === 'DEMO') {
-                completions = DEMO_DATA.completions;
-            } else {
-                try {
-                    const res = await fetch(`${API_URL}?action=trainingCompletions&vaName=${currentVA}`);
-                    const data = await res.json();
-                    completions = data.ok ? data.completions : [];
-                } catch (err) {
-                    console.error('Failed to load skills:', err);
-                }
+            let completions = [];
+            try {
+                const res = await safeFetch(`${API_URL}?action=trainingCompletions&vaName=${encodeURIComponent(currentVA)}`);
+                const data = await res.json();
+                completions = data.ok ? data.completions : [];
+            } catch (err) {
+                console.error('Failed to load skills:', err);
+                completions = [];
             }
             
             // Aggregate skills from concepts
             const skillMap = {};
             completions.forEach(c => {
                 try {
-                    const concepts = JSON.parse(c.AI_Extracted_Concepts || '[]');
-                    concepts.forEach(concept => {
-                        if (!skillMap[concept]) skillMap[concept] = 0;
-                        skillMap[concept]++;
-                    });
-                } catch (e) {}
+                    // Handle both array of strings and array of objects
+                    const conceptsRaw = c.AI_Extracted_Concepts || '[]';
+                    const concepts = typeof conceptsRaw === 'string' ? JSON.parse(conceptsRaw) : conceptsRaw;
+                    
+                    if (Array.isArray(concepts)) {
+                        concepts.forEach(concept => {
+                            // Handle both string and object formats
+                            const conceptName = typeof concept === 'string' ? concept : (concept.skill || concept.name || concept);
+                            if (conceptName) {
+                                if (!skillMap[conceptName]) skillMap[conceptName] = 0;
+                                skillMap[conceptName]++;
+                            }
+                        });
+                    }
+                } catch (e) {
+                    console.warn('Failed to parse concepts for skills:', e);
+                }
             });
             
             const skills = Object.entries(skillMap)
@@ -1546,8 +1583,12 @@
                 .sort((a, b) => b.count - a.count)
                 .slice(0, 8);
             
-            const html = skills.map(skill => `
-                <div class="skill-item">
+            // Store skills globally for detail views
+            window.skillsData = skills;
+            window.skillsCompletions = completions;
+            
+            const html = skills.map((skill, index) => `
+                <div class="skill-item" onclick="showSkillDetails(${index})" style="cursor: pointer;">
                     <div class="skill-header">
                         <span class="skill-name">${skill.name}</span>
                         <span class="skill-level ${skill.level}">${skill.level}</span>
@@ -1555,6 +1596,7 @@
                     <div class="skill-progress-bar">
                         <div class="skill-progress-fill" style="width: ${skill.mastery}%"></div>
                     </div>
+                    <div style="margin-top: 8px; font-size: 11px; color: rgba(255,255,255,0.4); text-transform: uppercase; letter-spacing: 0.5px;">Click for details →</div>
                 </div>
             `).join('');
             
@@ -1563,19 +1605,16 @@
         
         // Load Timeline
         async function loadTimeline() {
-            let completions = [];
+            if (!currentVA) return;
             
-            if (currentVA === 'DEMO') {
-                completions = DEMO_DATA.completions;
-            } else {
-                try {
-                    const res = await safeFetch(`${API_URL}?action=trainingCompletions&vaName=${currentVA}`);
-                    const data = await res.json();
-                    completions = data.ok ? data.completions : [];
-                } catch (err) {
-                    console.error('Failed to load timeline:', err);
-                    completions = [];
-                }
+            let completions = [];
+            try {
+                const res = await safeFetch(`${API_URL}?action=trainingCompletions&vaName=${encodeURIComponent(currentVA)}`);
+                const data = await res.json();
+                completions = data.ok ? data.completions : [];
+            } catch (err) {
+                console.error('Failed to load timeline:', err);
+                completions = [];
             }
             
             if (completions.length === 0) {
@@ -1590,20 +1629,36 @@
             }
 
             const html = completions.slice(0, 10).map(c => {
-                const concepts = JSON.parse(c.AI_Extracted_Concepts || '[]');
+                // Handle both array of strings and array of objects
+                let concepts = [];
+                try {
+                    const conceptsRaw = c.AI_Extracted_Concepts || '[]';
+                    concepts = typeof conceptsRaw === 'string' ? JSON.parse(conceptsRaw) : conceptsRaw;
+                    if (!Array.isArray(concepts)) concepts = [];
+                } catch (e) {
+                    console.warn('Failed to parse concepts in timeline:', e);
+                    concepts = [];
+                }
+                
                 const title = c.Training_Title || c.Title || 'Untitled Training';
                 const date = c.Completed_At ? new Date(c.Completed_At).toLocaleDateString() : 'N/A';
                 
+                const completionIndex = completions.indexOf(c);
                 return `
-                    <div class="timeline-item">
+                    <div class="timeline-item" onclick="showTimelineDetails(${completionIndex})" style="cursor: pointer;">
                         <div class="timeline-header">
                             <div class="timeline-date">${date}</div>
                             ${c.Comprehension_Rating ? `<div style="font-size:10px; color:#fbbf24;">★ ${c.Comprehension_Rating}</div>` : ''}
                         </div>
                         <div class="timeline-title" title="${title}">${title}</div>
                         <div class="timeline-concepts">
-                            ${concepts.slice(0, 3).map(concept => `<span class="concept-tag">${concept}</span>`).join('')}
+                            ${concepts.slice(0, 3).map(concept => {
+                                const conceptName = typeof concept === 'string' ? concept : (concept.skill || concept.name || concept);
+                                return `<span class="concept-tag">${conceptName || 'Concept'}</span>`;
+                            }).join('')}
+                            ${concepts.length > 3 ? `<span style="font-size: 11px; color: rgba(255,255,255,0.4);">+${concepts.length - 3} more</span>` : ''}
                         </div>
+                        <div style="margin-top: 8px; font-size: 11px; color: rgba(255,255,255,0.4); text-transform: uppercase; letter-spacing: 0.5px;">Click for details →</div>
                     </div>
                 `;
             }).join('');
@@ -1613,31 +1668,37 @@
         
         // Load Gaps
         async function loadGaps() {
-            let completions = [];
+            if (!currentVA) return;
             
-            if (currentVA === 'DEMO') {
-                completions = DEMO_DATA.completions;
-            } else {
-                try {
-                    const res = await safeFetch(`${API_URL}?action=trainingCompletions&vaName=${currentVA}`);
-                    const data = await res.json();
-                    completions = data.ok ? data.completions : [];
-                } catch (err) {
-                    console.error('Failed to load gaps:', err);
-                    completions = [];
-                }
+            let completions = [];
+            try {
+                const res = await safeFetch(`${API_URL}?action=trainingCompletions&vaName=${encodeURIComponent(currentVA)}`);
+                const data = await res.json();
+                completions = data.ok ? data.completions : [];
+            } catch (err) {
+                console.error('Failed to load gaps:', err);
+                completions = [];
             }
             
             const allGaps = [];
             completions.forEach(c => {
                 try {
-                    const gaps = JSON.parse(c.AI_Knowledge_Gaps || '[]');
-                    gaps.forEach(gap => {
-                        if (!allGaps.some(g => g.toLowerCase() === gap.toLowerCase())) {
-                            allGaps.push(gap);
-                        }
-                    });
-                } catch (e) {}
+                    // Handle both array of strings and array of objects
+                    const gapsRaw = c.AI_Knowledge_Gaps || '[]';
+                    const gaps = typeof gapsRaw === 'string' ? JSON.parse(gapsRaw) : gapsRaw;
+                    
+                    if (Array.isArray(gaps)) {
+                        gaps.forEach(gap => {
+                            // Handle both string and object formats
+                            const gapName = typeof gap === 'string' ? gap : (gap.skill || gap.name || gap);
+                            if (gapName && !allGaps.some(g => g.toLowerCase() === gapName.toLowerCase())) {
+                                allGaps.push(gapName);
+                            }
+                        });
+                    }
+                } catch (e) {
+                    console.warn('Failed to parse knowledge gaps:', e);
+                }
             });
             
             if (allGaps.length === 0) {
@@ -1653,8 +1714,12 @@
                 return;
             }
 
-            const html = allGaps.slice(0, 12).map(gap => `
-                <div class="focus-tag warning" title="Identified knowledge gap">
+            // Store gaps globally for detail views
+            window.gapsData = allGaps;
+            window.gapsCompletions = completions;
+            
+            const html = allGaps.slice(0, 12).map((gap, index) => `
+                <div class="focus-tag warning" onclick="showGapDetails(${index})" title="Click for details" style="cursor: pointer;">
                     <span>⚠️</span> ${gap}
                 </div>
             `).join('');
@@ -1668,24 +1733,23 @@
         // Load Training Log (Formerly Journal)
         let allJournalEntries = [];
         async function loadJournal() {
-            let completions = [];
+            if (!currentVA) return;
             
-            if (currentVA === 'DEMO') {
-                completions = DEMO_DATA.completions;
-            } else {
-                try {
-                    const res = await safeFetch(`${API_URL}?action=trainingCompletions&vaName=${currentVA}`);
-                    const data = await res.json();
-                    completions = data.ok ? data.completions : [];
-                } catch (err) {
-                    console.error('Failed to load journal:', err);
-                    completions = [];
-                }
+            let completions = [];
+            try {
+                const res = await safeFetch(`${API_URL}?action=trainingCompletions&vaName=${encodeURIComponent(currentVA)}`);
+                const data = await res.json();
+                completions = data.ok ? data.completions : [];
+            } catch (err) {
+                console.error('Failed to load journal:', err);
+                completions = [];
             }
             
             // Sort by date (newest first)
             completions.sort((a, b) => new Date(b.Completed_At) - new Date(a.Completed_At));
             allJournalEntries = completions;
+            // Store globally for detail views
+            window.allJournalEntries = completions;
             
             renderJournal(completions);
         }
@@ -1734,13 +1798,21 @@
                         if (appMatch[1].length > 60) capability += '...';
                     } else if (entry.AI_Extracted_Concepts) {
                         try {
-                            const concepts = JSON.parse(entry.AI_Extracted_Concepts);
-                            if (concepts.length > 0) capability = "Mastery of " + concepts[0];
-                        } catch(e) {}
+                            // Handle both array of strings and array of objects
+                            const conceptsRaw = entry.AI_Extracted_Concepts;
+                            const concepts = typeof conceptsRaw === 'string' ? JSON.parse(conceptsRaw) : conceptsRaw;
+                            if (Array.isArray(concepts) && concepts.length > 0) {
+                                const firstConcept = concepts[0];
+                                const conceptName = typeof firstConcept === 'string' ? firstConcept : (firstConcept.skill || firstConcept.name || firstConcept);
+                                capability = "Mastery of " + (conceptName || 'Key Concepts');
+                            }
+                        } catch(e) {
+                            console.warn('Failed to parse concepts for capability:', e);
+                        }
                     }
 
                     return `
-                        <tr style="border-bottom: 1px solid rgba(255,255,255,0.05); transition: background 0.2s;" onmouseover="this.style.background='rgba(255,255,255,0.03)'" onmouseout="this.style.background='transparent'">
+                        <tr style="border-bottom: 1px solid rgba(255,255,255,0.05); transition: background 0.2s; cursor: pointer;" onclick="showJournalDetails(${index})" onmouseover="this.style.background='rgba(255,255,255,0.05)'" onmouseout="this.style.background='transparent'">
                             <td style="padding: 12px; color: rgba(255,255,255,0.7); font-family: 'Consolas', monospace;">${date}</td>
                             <td style="padding: 12px; color: #ffffff; font-weight: 500;">${title}</td>
                             <td style="padding: 12px; color: #a7f3d0;">
@@ -1783,26 +1855,22 @@
         
         // Skill Decay Warnings - Detect unused skills
         async function loadSkillDecayWarnings() {
+            if (!currentVA) return;
+            
             let completions = [];
             let hours = [];
-            
-            if (currentVA === 'DEMO') {
-                completions = DEMO_DATA.completions;
-                hours = DEMO_DATA.hours || [];
-            } else {
-                try {
-                    const [compRes, hoursRes] = await Promise.all([
-                        safeFetch(`${API_URL}?action=trainingCompletions&vaName=${currentVA}`),
-                        safeFetch(`${API_URL}?action=hours&vaName=${currentVA}`)
-                    ]);
-                    const compData = await compRes.json();
-                    const hoursData = await hoursRes.json();
-                    completions = compData.ok ? compData.completions : [];
-                    hours = hoursData.ok ? hoursData.hours : [];
-                } catch (err) {
-                    console.error('Failed to load skill decay data:', err);
-                    return;
-                }
+            try {
+                const [compRes, hoursRes] = await Promise.all([
+                    safeFetch(`${API_URL}?action=trainingCompletions&vaName=${encodeURIComponent(currentVA)}`),
+                    safeFetch(`${API_URL}?action=hours&vaName=${encodeURIComponent(currentVA)}`)
+                ]);
+                const compData = await compRes.json();
+                const hoursData = await hoursRes.json();
+                completions = compData.ok ? compData.completions : [];
+                hours = hoursData.ok ? hoursData.hours : [];
+            } catch (err) {
+                console.error('Failed to load skill decay data:', err);
+                return;
             }
             
             const now = new Date();
@@ -1816,13 +1884,22 @@
                 const completedDate = new Date(c.Completed_At);
                 if (completedDate < sixtyDaysAgo) {
                     try {
-                        const concepts = JSON.parse(c.AI_Extracted_Concepts || '[]');
-                        concepts.forEach(skill => {
-                            if (!oldSkills.has(skill)) {
-                                oldSkills.set(skill, { learnedDate: completedDate, lastUsed: null });
-                            }
-                        });
-                    } catch (e) {}
+                        // Handle both array of strings and array of objects
+                        const conceptsRaw = c.AI_Extracted_Concepts || '[]';
+                        const concepts = typeof conceptsRaw === 'string' ? JSON.parse(conceptsRaw) : conceptsRaw;
+                        
+                        if (Array.isArray(concepts)) {
+                            concepts.forEach(concept => {
+                                // Handle both string and object formats
+                                const skillName = typeof concept === 'string' ? concept : (concept.skill || concept.name || concept);
+                                if (skillName && !oldSkills.has(skillName)) {
+                                    oldSkills.set(skillName, { learnedDate: completedDate, lastUsed: null });
+                                }
+                            });
+                        }
+                    } catch (e) {
+                        console.warn('Failed to parse concepts for skill decay:', e);
+                    }
                 }
             });
             
@@ -1830,7 +1907,8 @@
             hours.forEach(h => {
                 const taskDate = new Date(h.Date);
                 if (taskDate >= thirtyDaysAgo) {
-                    const taskDesc = (h.Task_Description || '').toLowerCase();
+                    // Backend returns 'Tasks' not 'Task_Description'
+                    const taskDesc = (h.Tasks || h.Task_Description || '').toLowerCase();
                     oldSkills.forEach((data, skill) => {
                         if (taskDesc.includes(skill.toLowerCase())) {
                             data.lastUsed = taskDate;
@@ -1868,35 +1946,23 @@
         
         // Load Achievements
         async function loadAchievements() {
-            let completions = [];
+            if (!currentVA) return;
             
-            if (currentVA === 'DEMO') {
-                completions = DEMO_DATA.completions;
-            } else {
-                try {
-                    const res = await fetch(`${API_URL}?action=trainingCompletions&vaName=${currentVA}`);
-                    const data = await res.json();
-                    completions = data.ok ? data.completions : [];
-                } catch (err) {
-                    console.error('Failed to load achievements:', err);
-                }
+            let completions = [];
+            try {
+                const res = await safeFetch(`${API_URL}?action=trainingCompletions&vaName=${encodeURIComponent(currentVA)}`);
+                const data = await res.json();
+                completions = data.ok ? data.completions : [];
+            } catch (err) {
+                console.error('Failed to load achievements:', err);
+                completions = [];
             }
             
             const achievements = [];
-            
-            if (currentVA === 'DEMO') {
-                achievements.push(
-                    { icon: '🏆', title: 'CRM Master', desc: 'Completed GoHighLevel training' },
-                    { icon: '🎨', title: 'Design Pro', desc: 'Mastered Figma fundamentals' },
-                    { icon: '🤖', title: 'Automation Expert', desc: 'Built 5+ workflows' },
-                    { icon: '📈', title: 'SEO Specialist', desc: 'Completed SEO training' },
-                    { icon: '💬', title: 'Communication Star', desc: '5-star comprehension rating' },
-                    { icon: '🚀', title: 'Fast Learner', desc: '10+ trainings completed' }
-                );
-            } else {
-                if (completions.length >= 1) achievements.push({ icon: '🎯', title: 'First Step', desc: 'Completed first training' });
-                if (completions.length >= 5) achievements.push({ icon: '🌟', title: 'Dedicated Learner', desc: '5+ trainings completed' });
-            }
+            if (completions.length >= 1) achievements.push({ icon: '🎯', title: 'First Step', desc: 'Completed first training' });
+            if (completions.length >= 5) achievements.push({ icon: '🌟', title: 'Dedicated Learner', desc: '5+ trainings completed' });
+            if (completions.length >= 10) achievements.push({ icon: '🚀', title: 'Fast Learner', desc: '10+ trainings completed' });
+            if (completions.some(c => c.Comprehension_Rating === 5)) achievements.push({ icon: '💬', title: 'Communication Star', desc: 'Perfect comprehension rating' });
             
             const html = achievements.map(a => `
                 <div class="achievement-card">
@@ -1911,19 +1977,16 @@
         
         // Load Recommendations
         async function loadRecommendations() {
-            let completions = [];
+            if (!currentVA) return;
             
-            if (currentVA === 'DEMO') {
-                completions = DEMO_DATA.completions;
-            } else {
-                try {
-                    const res = await safeFetch(`${API_URL}?action=trainingCompletions&vaName=${currentVA}`);
-                    const data = await res.json();
-                    completions = data.ok ? data.completions : [];
-                } catch (err) {
-                    console.error('Failed to load recommendations:', err);
-                    completions = [];
-                }
+            let completions = [];
+            try {
+                const res = await safeFetch(`${API_URL}?action=trainingCompletions&vaName=${encodeURIComponent(currentVA)}`);
+                const data = await res.json();
+                completions = data.ok ? data.completions : [];
+            } catch (err) {
+                console.error('Failed to load recommendations:', err);
+                completions = [];
             }
             // Fetch available training resources to match recommendations
             let trainingResources = [];
@@ -1974,51 +2037,104 @@
             
             completions.forEach(c => {
                 try {
-                    // Track completed concepts
-                    const concepts = JSON.parse(c.AI_Extracted_Concepts || '[]');
-                    concepts.forEach(concept => completedSkills.add(concept.toLowerCase()));
+                    // Track completed concepts - handle both string and object formats
+                    const conceptsRaw = c.AI_Extracted_Concepts || '[]';
+                    const concepts = typeof conceptsRaw === 'string' ? JSON.parse(conceptsRaw) : conceptsRaw;
                     
-                    // Track identified gaps
-                    const gaps = JSON.parse(c.AI_Knowledge_Gaps || '[]');
-                    gaps.forEach(gap => knowledgeGaps.add(gap.toLowerCase()));
-                } catch (e) {}
+                    if (Array.isArray(concepts)) {
+                        concepts.forEach(concept => {
+                            const conceptName = typeof concept === 'string' ? concept : (concept.skill || concept.name || concept);
+                            if (conceptName) completedSkills.add(conceptName.toLowerCase());
+                        });
+                    }
+                    
+                    // Track identified gaps - handle both string and object formats
+                    const gapsRaw = c.AI_Knowledge_Gaps || '[]';
+                    const gaps = typeof gapsRaw === 'string' ? JSON.parse(gapsRaw) : gapsRaw;
+                    
+                    if (Array.isArray(gaps)) {
+                        gaps.forEach(gap => {
+                            const gapName = typeof gap === 'string' ? gap : (gap.skill || gap.name || gap);
+                            if (gapName) knowledgeGaps.add(gapName.toLowerCase());
+                        });
+                    }
+                } catch (e) {
+                    console.warn('Failed to parse concepts/gaps in recommendations:', e);
+                }
             });
             
             // Generate intelligent recommendations
             const recommendations = [];
+            // Deduplication: Use normalized title as key to prevent duplicates
+            const seenRecommendations = new Set();
+            const normalizeTitle = (title) => title.toLowerCase().trim().replace(/[^a-z0-9]/g, '');
+            
             // Helper: Find training resource for a skill
             const findTrainingResource = (skillName) => {
-                const keywords = skillName.toLowerCase().split(' ');
-                return trainingResources.find(t => {
+                const keywords = skillName.toLowerCase().split(' ').filter(k => k.length > 2);
+                const match = trainingResources.find(t => {
                     const title = (t.Title || '').toLowerCase();
                     const skillsTaught = (t.Skills_Taught || '').toLowerCase();
-                    return keywords.some(keyword => title.includes(keyword) || skillsTaught.includes(keyword));
-                })?.Resource_ID || null;
+                    const description = (t.Description || '').toLowerCase();
+                    // More intelligent matching: check if multiple keywords match
+                    const matches = keywords.filter(keyword => 
+                        title.includes(keyword) || 
+                        skillsTaught.includes(keyword) ||
+                        description.includes(keyword)
+                    ).length;
+                    return matches >= Math.min(2, keywords.length); // At least 2 keywords or all if less than 2
+                });
+                return match ? { id: match.Resource_ID, resource: match } : null;
+            };
+            
+            // Helper: Check if recommendation already exists (normalized)
+            const isDuplicate = (title) => {
+                const normalized = normalizeTitle(title);
+                if (seenRecommendations.has(normalized)) return true;
+                seenRecommendations.add(normalized);
+                return false;
             };
 
             
             // Priority 1: Fill identified knowledge gaps from completed trainings
             // FILTER: Only if relevant to VA role
             knowledgeGaps.forEach(gap => {
-                // Match gaps to curriculum
+                // Match gaps to curriculum with better matching logic
                 for (const [category, skills] of Object.entries(CURRICULUM)) {
-                    const match = skills.find(s => 
-                        s.skill.toLowerCase().includes(gap) || 
-                        gap.includes(s.skill.toLowerCase().split(' ')[0])
-                    );
+                    const gapWords = gap.toLowerCase().split(/\s+/).filter(w => w.length > 3);
+                    const match = skills.find(s => {
+                        const skillWords = s.skill.toLowerCase().split(/\s+/);
+                        // Check if gap words appear in skill name
+                        const wordMatches = gapWords.filter(gw => 
+                            skillWords.some(sw => sw.includes(gw) || gw.includes(sw))
+                        ).length;
+                        return wordMatches >= Math.min(1, gapWords.length) || 
+                               s.skill.toLowerCase().includes(gap) || 
+                               gap.includes(s.skill.toLowerCase().split(' ')[0]);
+                    });
                     
-                    if (match && !completedSkills.has(match.skill.toLowerCase())) {
-                        // Prevent duplicates
-                        if (!recommendations.some(r => r.title === match.skill)) {
-                            recommendations.push({
-                                priority: 'high',
-                                title: match.skill,
-                                resourceId: findTrainingResource(match.skill),
-                                reason: `Fill knowledge gap: "${gap}"`,
+                    if (match && !completedSkills.has(match.skill.toLowerCase()) && !isDuplicate(match.skill)) {
+                        const resourceMatch = findTrainingResource(match.skill);
+                        recommendations.push({
+                            priority: 'high',
+                            title: match.skill,
+                            resourceId: resourceMatch?.id || null,
+                            resource: resourceMatch?.resource || null,
+                            reason: `Fill knowledge gap: "${gap}"`,
+                            category,
+                            revenue: match.revenue,
+                            role: match.role,
+                            gapSource: gap,
+                            fullDetails: {
+                                skill: match.skill,
                                 category,
-                                revenue: match.revenue
-                            });
-                        }
+                                priority: match.priority,
+                                revenue: match.revenue,
+                                role: match.role,
+                                gapIdentified: gap,
+                                relatedGaps: Array.from(knowledgeGaps).filter(g => g !== gap && g.toLowerCase().includes(match.skill.toLowerCase().split(' ')[0]))
+                            }
+                        });
                     }
                 }
             });
@@ -2027,20 +2143,30 @@
             for (const [category, skills] of Object.entries(CURRICULUM)) {
                 const highPriority = skills.filter(s => 
                     s.priority === 'high' && 
-                    !completedSkills.has(s.skill.toLowerCase())
+                    !completedSkills.has(s.skill.toLowerCase()) &&
+                    !isDuplicate(s.skill)
                 );
                 
                 highPriority.forEach(skill => {
-                    if (!recommendations.some(r => r.title === skill.skill)) {
-                        recommendations.push({
-                            priority: 'high',
-                            title: skill.skill,
-                            resourceId: findTrainingResource(skill.skill),
-                            reason: `Core ${category.toLowerCase()} skill`,
+                    const resourceMatch = findTrainingResource(skill.skill);
+                    recommendations.push({
+                        priority: 'high',
+                        title: skill.skill,
+                        resourceId: resourceMatch?.id || null,
+                        resource: resourceMatch?.resource || null,
+                        reason: `Core ${category.toLowerCase()} skill`,
+                        category,
+                        revenue: skill.revenue,
+                        role: skill.role,
+                        fullDetails: {
+                            skill: skill.skill,
                             category,
-                            revenue: skill.revenue
-                        });
-                    }
+                            priority: skill.priority,
+                            revenue: skill.revenue,
+                            role: skill.role,
+                            whyImportant: `Essential foundational skill for ${category.toLowerCase()}. Mastering this will unlock ${skill.revenue}.`
+                        }
+                    });
                 });
             }
             
@@ -2060,14 +2186,25 @@
                 );
                 
                 nextSkills.forEach(skill => {
-                    if (!recommendations.some(r => r.title === skill.skill)) {
+                    if (!isDuplicate(skill.skill)) {
+                        const resourceMatch = findTrainingResource(skill.skill);
                         recommendations.push({
                             priority: 'medium',
                             title: skill.skill,
-                            resourceId: findTrainingResource(skill.skill),
+                            resourceId: resourceMatch?.id || null,
+                            resource: resourceMatch?.resource || null,
                             reason: `Advance ${category.toLowerCase()} expertise`,
                             category,
-                            revenue: skill.revenue
+                            revenue: skill.revenue,
+                            role: skill.role,
+                            fullDetails: {
+                                skill: skill.skill,
+                                category,
+                                priority: skill.priority,
+                                revenue: skill.revenue,
+                                role: skill.role,
+                                whyImportant: `Build on your existing ${category.toLowerCase()} knowledge to deepen expertise and unlock ${skill.revenue}.`
+                            }
                         });
                     }
                 });
@@ -2077,13 +2214,25 @@
             for (const [category, skills] of Object.entries(CURRICULUM)) {
                 if (!completedCategories.has(category)) {
                     const starter = skills.find(s => s.priority === 'high');
-                    if (starter && !recommendations.some(r => r.title === starter.skill)) {
+                    if (starter && !isDuplicate(starter.skill)) {
+                        const resourceMatch = findTrainingResource(starter.skill);
                         recommendations.push({
                             priority: 'low',
                             title: starter.skill,
+                            resourceId: resourceMatch?.id || null,
+                            resource: resourceMatch?.resource || null,
                             reason: `New skill area: ${category}`,
                             category,
-                            revenue: starter.revenue
+                            revenue: starter.revenue,
+                            role: starter.role,
+                            fullDetails: {
+                                skill: starter.skill,
+                                category,
+                                priority: starter.priority,
+                                revenue: starter.revenue,
+                                role: starter.role,
+                                whyImportant: `Expand into ${category.toLowerCase()} to unlock new revenue opportunities: ${starter.revenue}.`
+                            }
                         });
                     }
                 }
@@ -2102,7 +2251,11 @@
                 };
             }
             
-            // Limit to top 6 recommendations
+            // Sort by priority (high > medium > low) and limit to top 6
+            recommendations.sort((a, b) => {
+                const priorityOrder = { high: 3, medium: 2, low: 1 };
+                return priorityOrder[b.priority] - priorityOrder[a.priority];
+            });
             const topRecommendations = recommendations.slice(0, 6);
             
             // If no completions yet, show foundational curriculum
@@ -2115,8 +2268,11 @@
                 );
             }
             
-            const html = topRecommendations.map(r => `
-                <div class="recommendation-card" onclick="openTraining('${r.resourceId || ''}', '${r.title}')" style="cursor: pointer;">
+            // Store recommendations globally for detail view
+            window.recommendationsData = topRecommendations;
+            
+            const html = topRecommendations.map((r, index) => `
+                <div class="recommendation-card" onclick="showRecommendationDetails(${index})" style="cursor: pointer;">
                     <div class="recommendation-header">
                         <span class="recommendation-priority ${r.priority}">Priority: ${r.priority}</span>
                         ${r.revenue ? `<span style="font-size: 11px; color: #00ff88; font-weight: 600; display: flex; align-items: center; gap: 4px;"><span>💰</span> ${r.revenue}</span>` : ''}
@@ -2142,6 +2298,9 @@
                                 ${r.category} Foundation
                             </div>
                         </div>` : ''}
+                        <div style="margin-top: 12px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,0.1);">
+                            <div style="font-size: 11px; color: rgba(255,255,255,0.4); text-transform: uppercase; letter-spacing: 0.5px;">Click for full details →</div>
+                        </div>
                     </div>
                 </div>
             `).join('');
@@ -2151,12 +2310,518 @@
         
         // Initialize Brain Map
         
+        // Show Skill Matrix Category Details
+        window.showSkillMatrixDetails = function showSkillMatrixDetails(category) {
+            const matrixData = window.skillMatrixData;
+            if (!matrixData) return;
+            
+            const categoryData = matrixData.categoryScores[category];
+            const keywords = matrixData.categories[category] || [];
+            const completions = matrixData.completions || [];
+            
+            // Find all skills in this category
+            const categorySkills = new Map();
+            completions.forEach(c => {
+                try {
+                    const conceptsRaw = c.AI_Extracted_Concepts || '[]';
+                    const concepts = typeof conceptsRaw === 'string' ? JSON.parse(conceptsRaw) : conceptsRaw;
+                    if (Array.isArray(concepts)) {
+                        concepts.forEach(concept => {
+                            const conceptName = typeof concept === 'string' ? concept : (concept.skill || concept.name || concept);
+                            if (conceptName) {
+                                const matches = keywords.some(keyword => 
+                                    conceptName.toLowerCase().includes(keyword.toLowerCase()) ||
+                                    keyword.toLowerCase().includes(conceptName.toLowerCase())
+                                );
+                                if (matches) {
+                                    if (!categorySkills.has(conceptName)) {
+                                        categorySkills.set(conceptName, {
+                                            name: conceptName,
+                                            trainings: [],
+                                            totalConfidence: 0,
+                                            count: 0
+                                        });
+                                    }
+                                    const skillData = categorySkills.get(conceptName);
+                                    skillData.trainings.push({
+                                        title: c.Training_Title || c.Title || 'Untitled',
+                                        date: c.Completed_At,
+                                        confidence: c.AI_Confidence_Score || 0
+                                    });
+                                    skillData.totalConfidence += c.AI_Confidence_Score || 0;
+                                    skillData.count++;
+                                }
+                            }
+                        });
+                    }
+                } catch (e) {}
+            });
+            
+            const skillsArray = Array.from(categorySkills.values()).map(skill => ({
+                ...skill,
+                avgConfidence: Math.round(skill.totalConfidence / skill.count)
+            })).sort((a, b) => b.avgConfidence - a.avgConfidence);
+            
+            const modal = createDetailModal();
+            modal.innerHTML = `
+                <div style="background: linear-gradient(135deg, #1a1a2e 0%, #0f0f23 100%); border: 1px solid rgba(255,255,255,0.1); border-radius: 24px; max-width: 900px; width: 100%; padding: 40px; position: relative; box-shadow: 0 20px 60px rgba(0,0,0,0.5); max-height: 90vh; overflow-y: auto;">
+                    ${getModalCloseButton()}
+                    
+                    <div style="margin-bottom: 24px;">
+                        <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 16px;">
+                            <span class="skill-score ${categoryData.level}" style="padding: 6px 12px; border-radius: 8px; font-size: 14px; font-weight: 700;">${categoryData.score}% Mastery</span>
+                            <span style="font-size: 14px; color: rgba(255,255,255,0.6);">${categoryData.skillCount} skills tracked</span>
+                        </div>
+                        <h2 style="font-size: 28px; font-weight: 900; color: #ffffff; margin: 0 0 8px 0; line-height: 1.2;">${category}</h2>
+                        <div style="font-size: 14px; color: rgba(255,255,255,0.6); text-transform: capitalize;">${categoryData.level} proficiency level</div>
+                    </div>
+                    
+                    <div style="background: rgba(255,255,255,0.05); border-radius: 16px; padding: 24px; margin-bottom: 24px;">
+                        <h3 style="font-size: 16px; font-weight: 700; color: #ffffff; margin: 0 0 16px 0;">Skills in This Category</h3>
+                        ${skillsArray.length > 0 ? `
+                            <div style="display: flex; flex-direction: column; gap: 12px;">
+                                ${skillsArray.map(skill => `
+                                    <div style="padding: 16px; background: rgba(255,255,255,0.03); border-radius: 12px; border-left: 3px solid ${skill.avgConfidence >= 80 ? '#00ff88' : skill.avgConfidence >= 60 ? '#fbbf24' : '#ef4444'};">
+                                        <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 8px;">
+                                            <div style="font-weight: 600; color: #ffffff; font-size: 15px;">${skill.name}</div>
+                                            <div style="font-size: 14px; font-weight: 700; color: ${skill.avgConfidence >= 80 ? '#00ff88' : skill.avgConfidence >= 60 ? '#fbbf24' : '#ef4444'};">${skill.avgConfidence}%</div>
+                                        </div>
+                                        <div style="font-size: 12px; color: rgba(255,255,255,0.5); margin-bottom: 8px;">Practiced in ${skill.count} training${skill.count !== 1 ? 's' : ''}</div>
+                                        <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+                                            ${skill.trainings.slice(0, 3).map(t => `
+                                                <span style="padding: 4px 8px; background: rgba(255,255,255,0.1); border-radius: 6px; font-size: 11px; color: rgba(255,255,255,0.7);">${t.title}</span>
+                                            `).join('')}
+                                            ${skill.trainings.length > 3 ? `<span style="padding: 4px 8px; background: rgba(255,255,255,0.1); border-radius: 6px; font-size: 11px; color: rgba(255,255,255,0.5);">+${skill.trainings.length - 3} more</span>` : ''}
+                                        </div>
+                                    </div>
+                                `).join('')}
+                            </div>
+                        ` : '<p style="color: rgba(255,255,255,0.5);">No skills tracked in this category yet.</p>'}
+                    </div>
+                    
+                    <div style="background: rgba(0, 255, 136, 0.1); border: 1px solid rgba(0, 255, 136, 0.3); border-radius: 16px; padding: 24px;">
+                        <h3 style="font-size: 16px; font-weight: 700; color: #00ff88; margin: 0 0 12px 0;">Category Overview</h3>
+                        <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px;">
+                            <div>
+                                <div style="font-size: 12px; color: rgba(255,255,255,0.5); margin-bottom: 4px;">Overall Score</div>
+                                <div style="font-size: 24px; font-weight: 700; color: #ffffff;">${categoryData.score}%</div>
+                            </div>
+                            <div>
+                                <div style="font-size: 12px; color: rgba(255,255,255,0.5); margin-bottom: 4px;">Skills Tracked</div>
+                                <div style="font-size: 24px; font-weight: 700; color: #00ff88;">${categoryData.skillCount}</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+            document.body.appendChild(modal);
+        };
+        
+        // Show Recommendation Details Modal
+        window.showRecommendationDetails = function showRecommendationDetails(index) {
+            const rec = window.recommendationsData?.[index];
+            if (!rec) return;
+            
+            // Create modal overlay
+            const modal = document.createElement('div');
+            modal.id = 'recommendationDetailModal';
+            modal.style.cssText = `
+                position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+                background: rgba(0, 0, 0, 0.85); backdrop-filter: blur(10px);
+                z-index: 10000; display: flex; align-items: center; justify-content: center;
+                padding: 20px; overflow-y: auto;
+            `;
+            
+            const details = rec.fullDetails || {};
+            const resource = rec.resource || {};
+            
+            modal.innerHTML = `
+                <div style="background: linear-gradient(135deg, #1a1a2e 0%, #0f0f23 100%); border: 1px solid rgba(255,255,255,0.1); border-radius: 24px; max-width: 800px; width: 100%; padding: 40px; position: relative; box-shadow: 0 20px 60px rgba(0,0,0,0.5);">
+                    <button onclick="this.closest('#recommendationDetailModal').remove()" style="position: absolute; top: 20px; right: 20px; background: rgba(255,255,255,0.1); border: none; color: white; width: 32px; height: 32px; border-radius: 50%; cursor: pointer; font-size: 20px; display: flex; align-items: center; justify-content: center;">×</button>
+                    
+                    <div style="margin-bottom: 24px;">
+                        <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 16px;">
+                            <span class="recommendation-priority ${rec.priority}" style="padding: 6px 12px; border-radius: 8px;">Priority: ${rec.priority}</span>
+                            ${rec.revenue ? `<span style="font-size: 14px; color: #00ff88; font-weight: 600;">💰 ${rec.revenue}</span>` : ''}
+                        </div>
+                        <h2 style="font-size: 28px; font-weight: 900; color: #ffffff; margin: 0 0 8px 0; line-height: 1.2;">${rec.title}</h2>
+                        <div style="font-size: 14px; color: rgba(255,255,255,0.6);">${rec.category}</div>
+                    </div>
+                    
+                    <div style="background: rgba(255,255,255,0.05); border-radius: 16px; padding: 24px; margin-bottom: 24px;">
+                        <h3 style="font-size: 16px; font-weight: 700; color: #ffffff; margin: 0 0 12px 0;">Why This Matters</h3>
+                        <p style="font-size: 14px; color: rgba(255,255,255,0.8); line-height: 1.6; margin: 0 0 16px 0;">${details.whyImportant || rec.reason}</p>
+                        ${rec.gapSource ? `
+                            <div style="padding: 12px; background: rgba(251, 191, 36, 0.1); border-left: 3px solid #fbbf24; border-radius: 8px; margin-top: 16px;">
+                                <div style="font-size: 12px; color: #fbbf24; font-weight: 600; margin-bottom: 4px;">Identified Knowledge Gap</div>
+                                <div style="font-size: 14px; color: rgba(255,255,255,0.9);">${rec.gapSource}</div>
+                            </div>
+                        ` : ''}
+                    </div>
+                    
+                    ${resource.Title ? `
+                        <div style="background: rgba(0, 255, 136, 0.1); border: 1px solid rgba(0, 255, 136, 0.3); border-radius: 16px; padding: 24px; margin-bottom: 24px;">
+                            <h3 style="font-size: 16px; font-weight: 700; color: #00ff88; margin: 0 0 12px 0;">Available Training</h3>
+                            <div style="font-size: 18px; font-weight: 600; color: #ffffff; margin-bottom: 8px;">${resource.Title}</div>
+                            ${resource.Description ? `<p style="font-size: 14px; color: rgba(255,255,255,0.7); line-height: 1.6; margin: 0 0 16px 0;">${resource.Description.substring(0, 200)}${resource.Description.length > 200 ? '...' : ''}</p>` : ''}
+                            ${resource.URL ? `
+                                <div style="display: flex; gap: 12px; margin-top: 16px;">
+                                    <button onclick="openTraining('${rec.resourceId}', '${rec.title}')" style="padding: 12px 24px; background: linear-gradient(135deg, #00ff88, #00cc6f); color: #0a2a5a; border: none; border-radius: 8px; font-weight: 700; cursor: pointer; font-size: 14px;">Start Training</button>
+                                    <a href="${resource.URL}" target="_blank" style="padding: 12px 24px; background: rgba(255,255,255,0.1); color: #ffffff; border: 1px solid rgba(255,255,255,0.2); border-radius: 8px; font-weight: 600; text-decoration: none; font-size: 14px; display: inline-block;">View Resource</a>
+                                </div>
+                            ` : ''}
+                        </div>
+                    ` : `
+                        <div style="background: rgba(251, 191, 36, 0.1); border: 1px solid rgba(251, 191, 36, 0.3); border-radius: 16px; padding: 24px; margin-bottom: 24px;">
+                            <div style="font-size: 14px; color: #fbbf24; font-weight: 600; margin-bottom: 8px;">Training Resource Not Yet Available</div>
+                            <p style="font-size: 14px; color: rgba(255,255,255,0.7); margin: 0;">This training module is being prepared. Check back soon!</p>
+                        </div>
+                    `}
+                    
+                    <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-bottom: 24px;">
+                        <div style="background: rgba(255,255,255,0.05); border-radius: 12px; padding: 16px;">
+                            <div style="font-size: 12px; color: rgba(255,255,255,0.5); margin-bottom: 4px;">Category</div>
+                            <div style="font-size: 16px; font-weight: 600; color: #ffffff;">${rec.category}</div>
+                        </div>
+                        <div style="background: rgba(255,255,255,0.05); border-radius: 12px; padding: 16px;">
+                            <div style="font-size: 12px; color: rgba(255,255,255,0.5); margin-bottom: 4px;">Role Focus</div>
+                            <div style="font-size: 16px; font-weight: 600; color: #ffffff;">${details.role || rec.role || 'General'}</div>
+                        </div>
+                    </div>
+                    
+                    ${details.relatedGaps && details.relatedGaps.length > 0 ? `
+                        <div style="background: rgba(255,255,255,0.05); border-radius: 16px; padding: 24px;">
+                            <h3 style="font-size: 16px; font-weight: 700; color: #ffffff; margin: 0 0 12px 0;">Related Knowledge Gaps</h3>
+                            <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                                ${details.relatedGaps.map(gap => `<span style="padding: 6px 12px; background: rgba(251, 191, 36, 0.2); border-radius: 6px; font-size: 12px; color: #fbbf24;">${gap}</span>`).join('')}
+                            </div>
+                        </div>
+                    ` : ''}
+                </div>
+            `;
+            
+            document.body.appendChild(modal);
+            modal.addEventListener('click', (e) => {
+                if (e.target === modal) modal.remove();
+            });
+        };
+        
+        // Show Timeline Item Details
+        window.showTimelineDetails = function showTimelineDetails(index) {
+            const completion = window.timelineCompletions?.[index];
+            if (!completion) return;
+            showCompletionDetails(completion, 'Timeline Entry');
+        };
+        
+        // Show Journal Entry Details
+        window.showJournalDetails = function showJournalDetails(index) {
+            const entry = window.allJournalEntries?.[index];
+            if (!entry) return;
+            showCompletionDetails(entry, 'Training Log Entry');
+        };
+        
+        // Show Skill Details
+        window.showSkillDetails = function showSkillDetails(index) {
+            const skill = window.skillsData?.[index];
+            if (!skill) return;
+            
+            const completions = window.skillsCompletions || [];
+            const relatedCompletions = completions.filter(c => {
+                try {
+                    const conceptsRaw = c.AI_Extracted_Concepts || '[]';
+                    const concepts = typeof conceptsRaw === 'string' ? JSON.parse(conceptsRaw) : conceptsRaw;
+                    if (Array.isArray(concepts)) {
+                        return concepts.some(concept => {
+                            const conceptName = typeof concept === 'string' ? concept : (concept.skill || concept.name || concept);
+                            return conceptName && conceptName.toLowerCase() === skill.name.toLowerCase();
+                        });
+                    }
+                } catch (e) {}
+                return false;
+            });
+            
+            const modal = createDetailModal();
+            modal.innerHTML = `
+                <div style="background: linear-gradient(135deg, #1a1a2e 0%, #0f0f23 100%); border: 1px solid rgba(255,255,255,0.1); border-radius: 24px; max-width: 800px; width: 100%; padding: 40px; position: relative; box-shadow: 0 20px 60px rgba(0,0,0,0.5);">
+                    ${getModalCloseButton()}
+                    
+                    <div style="margin-bottom: 24px;">
+                        <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 16px;">
+                            <span class="skill-level ${skill.level}" style="padding: 6px 12px; border-radius: 8px; text-transform: capitalize;">${skill.level}</span>
+                            <span style="font-size: 14px; color: #00ff88; font-weight: 600;">${skill.mastery}% Mastery</span>
+                        </div>
+                        <h2 style="font-size: 28px; font-weight: 900; color: #ffffff; margin: 0 0 8px 0; line-height: 1.2;">${skill.name}</h2>
+                        <div style="font-size: 14px; color: rgba(255,255,255,0.6);">Practiced in ${skill.count} training${skill.count !== 1 ? 's' : ''}</div>
+                    </div>
+                    
+                    <div style="background: rgba(255,255,255,0.05); border-radius: 16px; padding: 24px; margin-bottom: 24px;">
+                        <h3 style="font-size: 16px; font-weight: 700; color: #ffffff; margin: 0 0 16px 0;">Training History</h3>
+                        ${relatedCompletions.length > 0 ? `
+                            <div style="display: flex; flex-direction: column; gap: 12px;">
+                                ${relatedCompletions.map(c => {
+                                    const date = new Date(c.Completed_At).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+                                    const title = c.Training_Title || c.Title || 'Untitled Training';
+                                    const confidence = c.AI_Confidence_Score || 0;
+                                    return `
+                                        <div style="padding: 16px; background: rgba(255,255,255,0.03); border-radius: 12px; border-left: 3px solid ${confidence >= 80 ? '#00ff88' : confidence >= 60 ? '#fbbf24' : '#ef4444'};">
+                                            <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 8px;">
+                                                <div style="font-weight: 600; color: #ffffff; font-size: 15px;">${title}</div>
+                                                <div style="font-size: 12px; color: rgba(255,255,255,0.5);">${date}</div>
+                                            </div>
+                                            <div style="font-size: 13px; color: rgba(255,255,255,0.7);">Confidence: ${confidence}%</div>
+                                        </div>
+                                    `;
+                                }).join('')}
+                            </div>
+                        ` : '<p style="color: rgba(255,255,255,0.5);">No training history available for this skill.</p>'}
+                    </div>
+                    
+                    <div style="background: rgba(0, 255, 136, 0.1); border: 1px solid rgba(0, 255, 136, 0.3); border-radius: 16px; padding: 24px;">
+                        <h3 style="font-size: 16px; font-weight: 700; color: #00ff88; margin: 0 0 12px 0;">Skill Progression</h3>
+                        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px;">
+                            <div>
+                                <div style="font-size: 12px; color: rgba(255,255,255,0.5); margin-bottom: 4px;">Practice Count</div>
+                                <div style="font-size: 24px; font-weight: 700; color: #ffffff;">${skill.count}</div>
+                            </div>
+                            <div>
+                                <div style="font-size: 12px; color: rgba(255,255,255,0.5); margin-bottom: 4px;">Mastery Level</div>
+                                <div style="font-size: 24px; font-weight: 700; color: #00ff88;">${skill.mastery}%</div>
+                            </div>
+                            <div>
+                                <div style="font-size: 12px; color: rgba(255,255,255,0.5); margin-bottom: 4px;">Status</div>
+                                <div style="font-size: 24px; font-weight: 700; color: ${skill.level === 'expert' ? '#00ff88' : skill.level === 'proficient' ? '#fbbf24' : '#60a5fa'}; text-transform: capitalize;">${skill.level}</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+            document.body.appendChild(modal);
+        };
+        
+        // Show Knowledge Gap Details
+        window.showGapDetails = function showGapDetails(index) {
+            const gap = window.gapsData?.[index];
+            if (!gap) return;
+            
+            const completions = window.gapsCompletions || [];
+            const relatedCompletions = completions.filter(c => {
+                try {
+                    const gapsRaw = c.AI_Knowledge_Gaps || '[]';
+                    const gaps = typeof gapsRaw === 'string' ? JSON.parse(gapsRaw) : gapsRaw;
+                    if (Array.isArray(gaps)) {
+                        return gaps.some(g => {
+                            const gapName = typeof g === 'string' ? g : (g.skill || g.name || g);
+                            return gapName && gapName.toLowerCase() === gap.toLowerCase();
+                        });
+                    }
+                } catch (e) {}
+                return false;
+            });
+            
+            const modal = createDetailModal();
+            modal.innerHTML = `
+                <div style="background: linear-gradient(135deg, #1a1a2e 0%, #0f0f23 100%); border: 1px solid rgba(251, 191, 36, 0.3); border-radius: 24px; max-width: 800px; width: 100%; padding: 40px; position: relative; box-shadow: 0 20px 60px rgba(0,0,0,0.5);">
+                    ${getModalCloseButton()}
+                    
+                    <div style="margin-bottom: 24px;">
+                        <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 16px;">
+                            <span style="padding: 6px 12px; background: rgba(251, 191, 36, 0.2); border-radius: 8px; color: #fbbf24; font-weight: 600;">Knowledge Gap</span>
+                        </div>
+                        <h2 style="font-size: 28px; font-weight: 900; color: #ffffff; margin: 0 0 8px 0; line-height: 1.2;">${gap}</h2>
+                        <div style="font-size: 14px; color: rgba(255,255,255,0.6);">Identified in ${relatedCompletions.length} training${relatedCompletions.length !== 1 ? 's' : ''}</div>
+                    </div>
+                    
+                    <div style="background: rgba(251, 191, 36, 0.1); border-left: 3px solid #fbbf24; border-radius: 16px; padding: 24px; margin-bottom: 24px;">
+                        <h3 style="font-size: 16px; font-weight: 700; color: #fbbf24; margin: 0 0 12px 0;">Why This Matters</h3>
+                        <p style="font-size: 14px; color: rgba(255,255,255,0.8); line-height: 1.6; margin: 0;">
+                            This knowledge gap was identified during your training sessions. Addressing this will strengthen your overall skill set and improve your performance in related areas.
+                        </p>
+                    </div>
+                    
+                    ${relatedCompletions.length > 0 ? `
+                        <div style="background: rgba(255,255,255,0.05); border-radius: 16px; padding: 24px; margin-bottom: 24px;">
+                            <h3 style="font-size: 16px; font-weight: 700; color: #ffffff; margin: 0 0 16px 0;">Where This Gap Was Identified</h3>
+                            <div style="display: flex; flex-direction: column; gap: 12px;">
+                                ${relatedCompletions.map(c => {
+                                    const date = new Date(c.Completed_At).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+                                    const title = c.Training_Title || c.Title || 'Untitled Training';
+                                    return `
+                                        <div style="padding: 16px; background: rgba(255,255,255,0.03); border-radius: 12px;">
+                                            <div style="font-weight: 600; color: #ffffff; font-size: 15px; margin-bottom: 4px;">${title}</div>
+                                            <div style="font-size: 12px; color: rgba(255,255,255,0.5);">${date}</div>
+                                        </div>
+                                    `;
+                                }).join('')}
+                            </div>
+                        </div>
+                    ` : ''}
+                    
+                    <div style="background: rgba(0, 255, 136, 0.1); border: 1px solid rgba(0, 255, 136, 0.3); border-radius: 16px; padding: 24px;">
+                        <h3 style="font-size: 16px; font-weight: 700; color: #00ff88; margin: 0 0 12px 0;">Recommended Actions</h3>
+                        <ul style="margin: 0; padding-left: 20px; color: rgba(255,255,255,0.8); line-height: 1.8;">
+                            <li>Review training materials related to "${gap}"</li>
+                            <li>Practice applying this knowledge in real scenarios</li>
+                            <li>Seek additional resources or mentorship in this area</li>
+                            <li>Complete related training modules to close this gap</li>
+                        </ul>
+                    </div>
+                </div>
+            `;
+            document.body.appendChild(modal);
+        };
+        
+        // Show Completion Details (shared for timeline and journal)
+        function showCompletionDetails(completion, source) {
+            const modal = createDetailModal();
+            
+            // Parse concepts and gaps
+            let concepts = [];
+            let gaps = [];
+            try {
+                const conceptsRaw = completion.AI_Extracted_Concepts || '[]';
+                concepts = typeof conceptsRaw === 'string' ? JSON.parse(conceptsRaw) : conceptsRaw;
+                if (!Array.isArray(concepts)) concepts = [];
+            } catch (e) {}
+            
+            try {
+                const gapsRaw = completion.AI_Knowledge_Gaps || '[]';
+                gaps = typeof gapsRaw === 'string' ? JSON.parse(gapsRaw) : gapsRaw;
+                if (!Array.isArray(gaps)) gaps = [];
+            } catch (e) {}
+            
+            const date = new Date(completion.Completed_At).toLocaleDateString('en-US', { 
+                weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' 
+            });
+            const title = completion.Training_Title || completion.Title || 'Untitled Training';
+            const confidence = completion.AI_Confidence_Score || 0;
+            const rating = completion.Comprehension_Rating || null;
+            const timeSpent = completion.Time_Spent_Minutes || null;
+            const notes = completion.Notes_Learned || '';
+            const resource = completion.resource || {};
+            
+            // Extract sections from notes
+            const conceptMatch = notes.match(/CONCEPT LEARNED:\s*([\s\S]*?)(?=\n\n[A-Z]|$)/);
+            const appMatch = notes.match(/PRACTICAL APPLICATION:\s*([\s\S]*?)(?=\n\n[A-Z]|$)/);
+            const actionsMatch = notes.match(/NEXT ACTIONS:\s*([\s\S]*?)(?=\n\n[A-Z]|$)/);
+            const challengesMatch = notes.match(/CHALLENGES\/QUESTIONS:\s*([\s\S]*?)(?=\n\n[A-Z]|$)/);
+            
+            modal.innerHTML = `
+                <div style="background: linear-gradient(135deg, #1a1a2e 0%, #0f0f23 100%); border: 1px solid rgba(255,255,255,0.1); border-radius: 24px; max-width: 900px; width: 100%; padding: 40px; position: relative; box-shadow: 0 20px 60px rgba(0,0,0,0.5); max-height: 90vh; overflow-y: auto;">
+                    ${getModalCloseButton()}
+                    
+                    <div style="margin-bottom: 24px;">
+                        <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap;">
+                            <span style="padding: 6px 12px; background: rgba(0, 255, 136, 0.2); border-radius: 8px; color: #00ff88; font-weight: 600; font-size: 12px;">${source}</span>
+                            ${confidence > 0 ? `<span style="padding: 6px 12px; background: rgba(255,255,255,0.1); border-radius: 8px; color: #ffffff; font-weight: 600; font-size: 12px;">${confidence}% Confidence</span>` : ''}
+                            ${rating ? `<span style="padding: 6px 12px; background: rgba(251, 191, 36, 0.2); border-radius: 8px; color: #fbbf24; font-weight: 600; font-size: 12px;">★ ${rating}/5</span>` : ''}
+                        </div>
+                        <h2 style="font-size: 28px; font-weight: 900; color: #ffffff; margin: 0 0 8px 0; line-height: 1.2;">${title}</h2>
+                        <div style="font-size: 14px; color: rgba(255,255,255,0.6);">Completed on ${date}</div>
+                        ${timeSpent ? `<div style="font-size: 14px; color: rgba(255,255,255,0.6); margin-top: 4px;">Time spent: ${timeSpent} minutes</div>` : ''}
+                    </div>
+                    
+                    ${conceptMatch ? `
+                        <div style="background: rgba(255,255,255,0.05); border-radius: 16px; padding: 24px; margin-bottom: 24px;">
+                            <h3 style="font-size: 16px; font-weight: 700; color: #ffffff; margin: 0 0 12px 0;">Concept Learned</h3>
+                            <p style="font-size: 14px; color: rgba(255,255,255,0.8); line-height: 1.6; margin: 0; white-space: pre-wrap;">${conceptMatch[1].trim()}</p>
+                        </div>
+                    ` : ''}
+                    
+                    ${appMatch ? `
+                        <div style="background: rgba(0, 255, 136, 0.1); border-left: 3px solid #00ff88; border-radius: 16px; padding: 24px; margin-bottom: 24px;">
+                            <h3 style="font-size: 16px; font-weight: 700; color: #00ff88; margin: 0 0 12px 0;">Practical Application</h3>
+                            <p style="font-size: 14px; color: rgba(255,255,255,0.8); line-height: 1.6; margin: 0; white-space: pre-wrap;">${appMatch[1].trim()}</p>
+                        </div>
+                    ` : ''}
+                    
+                    ${concepts.length > 0 ? `
+                        <div style="background: rgba(255,255,255,0.05); border-radius: 16px; padding: 24px; margin-bottom: 24px;">
+                            <h3 style="font-size: 16px; font-weight: 700; color: #ffffff; margin: 0 0 12px 0;">Skills & Concepts Mastered</h3>
+                            <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                                ${concepts.map(concept => {
+                                    const conceptName = typeof concept === 'string' ? concept : (concept.skill || concept.name || concept);
+                                    return `<span style="padding: 8px 14px; background: rgba(0, 255, 136, 0.2); border-radius: 8px; font-size: 13px; color: #00ff88; font-weight: 500;">${conceptName}</span>`;
+                                }).join('')}
+                            </div>
+                        </div>
+                    ` : ''}
+                    
+                    ${gaps.length > 0 ? `
+                        <div style="background: rgba(251, 191, 36, 0.1); border-left: 3px solid #fbbf24; border-radius: 16px; padding: 24px; margin-bottom: 24px;">
+                            <h3 style="font-size: 16px; font-weight: 700; color: #fbbf24; margin: 0 0 12px 0;">Knowledge Gaps Identified</h3>
+                            <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                                ${gaps.map(gap => {
+                                    const gapName = typeof gap === 'string' ? gap : (gap.skill || gap.name || gap);
+                                    return `<span style="padding: 8px 14px; background: rgba(251, 191, 36, 0.2); border-radius: 8px; font-size: 13px; color: #fbbf24; font-weight: 500;">${gapName}</span>`;
+                                }).join('')}
+                            </div>
+                        </div>
+                    ` : ''}
+                    
+                    ${actionsMatch ? `
+                        <div style="background: rgba(59, 130, 246, 0.1); border-left: 3px solid #3b82f6; border-radius: 16px; padding: 24px; margin-bottom: 24px;">
+                            <h3 style="font-size: 16px; font-weight: 700; color: #3b82f6; margin: 0 0 12px 0;">Next Actions</h3>
+                            <p style="font-size: 14px; color: rgba(255,255,255,0.8); line-height: 1.6; margin: 0; white-space: pre-wrap;">${actionsMatch[1].trim()}</p>
+                        </div>
+                    ` : ''}
+                    
+                    ${challengesMatch ? `
+                        <div style="background: rgba(239, 68, 68, 0.1); border-left: 3px solid #ef4444; border-radius: 16px; padding: 24px; margin-bottom: 24px;">
+                            <h3 style="font-size: 16px; font-weight: 700; color: #ef4444; margin: 0 0 12px 0;">Challenges & Questions</h3>
+                            <p style="font-size: 14px; color: rgba(255,255,255,0.8); line-height: 1.6; margin: 0; white-space: pre-wrap;">${challengesMatch[1].trim()}</p>
+                        </div>
+                    ` : ''}
+                    
+                    ${notes && !conceptMatch && !appMatch ? `
+                        <div style="background: rgba(255,255,255,0.05); border-radius: 16px; padding: 24px; margin-bottom: 24px;">
+                            <h3 style="font-size: 16px; font-weight: 700; color: #ffffff; margin: 0 0 12px 0;">Learning Notes</h3>
+                            <p style="font-size: 14px; color: rgba(255,255,255,0.8); line-height: 1.6; margin: 0; white-space: pre-wrap;">${notes}</p>
+                        </div>
+                    ` : ''}
+                    
+                    ${resource.URL ? `
+                        <div style="background: rgba(0, 255, 136, 0.1); border: 1px solid rgba(0, 255, 136, 0.3); border-radius: 16px; padding: 24px;">
+                            <h3 style="font-size: 16px; font-weight: 700; color: #00ff88; margin: 0 0 12px 0;">Training Resource</h3>
+                            <div style="font-size: 15px; font-weight: 600; color: #ffffff; margin-bottom: 8px;">${resource.Title || title}</div>
+                            ${resource.Description ? `<p style="font-size: 14px; color: rgba(255,255,255,0.7); line-height: 1.6; margin: 0 0 16px 0;">${resource.Description}</p>` : ''}
+                            <a href="${resource.URL}" target="_blank" style="padding: 12px 24px; background: linear-gradient(135deg, #00ff88, #00cc6f); color: #0a2a5a; border: none; border-radius: 8px; font-weight: 700; text-decoration: none; font-size: 14px; display: inline-block;">View Training Resource</a>
+                        </div>
+                    ` : ''}
+                </div>
+            `;
+            document.body.appendChild(modal);
+        }
+        
+        // Helper: Create modal container
+        function createDetailModal() {
+            const modal = document.createElement('div');
+            modal.style.cssText = `
+                position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+                background: rgba(0, 0, 0, 0.85); backdrop-filter: blur(10px);
+                z-index: 10000; display: flex; align-items: center; justify-content: center;
+                padding: 20px; overflow-y: auto;
+            `;
+            modal.addEventListener('click', (e) => {
+                if (e.target === modal) modal.remove();
+            });
+            return modal;
+        }
+        
+        // Helper: Get close button HTML
+        function getModalCloseButton() {
+            return `<button onclick="this.closest('div[style*=\"position: fixed\"]').remove()" style="position: absolute; top: 20px; right: 20px; background: rgba(255,255,255,0.1); border: none; color: white; width: 32px; height: 32px; border-radius: 50%; cursor: pointer; font-size: 20px; display: flex; align-items: center; justify-content: center; transition: background 0.2s;" onmouseover="this.style.background='rgba(255,255,255,0.2)'" onmouseout="this.style.background='rgba(255,255,255,0.1)'">×</button>`;
+        }
+        
         // Open Training Resource
         function openTraining(resourceId, title) {
             if (!resourceId) {
                 alert(`Training resource "${title}" is not yet available in the system.`);
                 return;
             }
+
+            // Close modal if open
+            const modal = document.getElementById('recommendationDetailModal');
+            if (modal) modal.remove();
 
             // Method 1: Open Dashboard in new tab with training pre-selected
             const dashboardUrl = `./Dashboard.html?openTraining=${resourceId}`;
@@ -2167,7 +2832,7 @@
 
             // Show feedback
             const toast = document.createElement('div');
-            toast.style.cssText = 'position: fixed; bottom: 32px; right: 32px; background: linear-gradient(135deg, #00ff88, #00cc6f); color: #0a2a5a; padding: 16px 24px; border-radius: 12px; font-weight: 700; box-shadow: 0 8px 24px rgba(0,255,136,0.3); z-index: 10000; animation: slideIn 0.3s ease;';
+            toast.style.cssText = 'position: fixed; bottom: 32px; right: 32px; background: linear-gradient(135deg, #00ff88, #00cc6f); color: #0a2a5a; padding: 16px 24px; border-radius: 12px; font-weight: 700; box-shadow: 0 8px 24px rgba(0,255,136,0.3); z-index: 10001; animation: slideIn 0.3s ease;';
             toast.textContent = ` Opening "${title}" in Dashboard...`;
             document.body.appendChild(toast);
 
@@ -2484,8 +3149,8 @@
             });
         }
         
-        // Initial load
-        loadAllData();
+        // Initial load - wait for VA selection
+        // loadAllData(); // Will be called when VA is selected from dropdown
         
         // Background enforcement
         function enforceBackground() {

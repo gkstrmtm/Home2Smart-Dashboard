@@ -9349,8 +9349,28 @@ async function loadRecommendationsForFilter() {
                 setTimeout(() => this.loadOfferPresets(), 100);
             },
             
-            async calculateIntelligentDefaults() {
-                // GAP FIX #1: Expanded auto-population intelligence
+            async calculateIntelligentDefaults(extractedText) {
+                // GAP FIX #1: Expanded auto-population intelligence + GAP FIX #14: Extraction-driven intelligence
+                try {
+                    // GAP FIX #14: Detect business stage and adjust defaults
+                    if (extractedText) {
+                        const businessStage = this.detectBusinessStage(extractedText);
+                        if (businessStage === 'early') {
+                            // Early stage: Lower expectations, adjust defaults
+                            if (!this.inputs.leadToBookingRate || this.inputs.leadToBookingRate === 25) {
+                                this.inputs.leadToBookingRate = 15; // Conservative for early stage
+                            }
+                            if (!this.inputs.bookingToCompletedRate || this.inputs.bookingToCompletedRate === 85) {
+                                this.inputs.bookingToCompletedRate = 70; // Lower for new business
+                            }
+                        } else if (businessStage === 'scaling') {
+                            // Scaling: Optimistic defaults
+                            if (!this.inputs.leadToBookingRate || this.inputs.leadToBookingRate === 25) {
+                                this.inputs.leadToBookingRate = 30; // Higher for scaling
+                            }
+                        }
+                    }
+                    
                 try {
                     // 1. AOV from saved offers or performance data
                     const savedOffers = JSON.parse(localStorage.getItem('h2s_offer_builder_offers_v1') || '[]');
@@ -10096,14 +10116,122 @@ async function loadRecommendationsForFilter() {
             },
             
             // GAP FIX #6: What-If Scenario Modeling
-            generateScenarios(inputs, baseResults) {
-                const scenarios = {
-                    conservative: { label: 'Conservative (-10%)', modifier: 0.9 },
-                    base: { label: 'Base Case', modifier: 1.0 },
-                    aggressive: { label: 'Aggressive (+15%)', modifier: 1.15 }
+            generateScenarios() {
+                const i = this.inputs;
+                const base = this.calculate();
+                
+                // Conservative scenario (-10% conversion rates, +10% costs)
+                const conservative = {
+                    leadToBookingRate: i.leadToBookingRate * 0.9,
+                    bookingToCompletedRate: i.bookingToCompletedRate * 0.9,
+                    cpc: i.cpc * 1.1,
+                    aov: i.aov * 0.95
                 };
                 
-                const results = {};
+                // Aggressive scenario (+15% conversion, -10% costs)
+                const aggressive = {
+                    leadToBookingRate: Math.min(100, i.leadToBookingRate * 1.15),
+                    bookingToCompletedRate: Math.min(100, i.bookingToCompletedRate * 1.05),
+                    cpc: i.cpc * 0.9,
+                    aov: i.aov * 1.05
+                };
+                
+                // Calculate each scenario
+                const calcScenario = (mods) => {
+                    const modInputs = { ...i, ...mods };
+                    const dailyCapacity = modInputs.techs * modInputs.jobsPerTechPerDay * (modInputs.rampFactor / 100);
+                    const monthlyCapacity = dailyCapacity * modInputs.workDaysPerMonth;
+                    const completedJobs = monthlyCapacity;
+                    const bookings = completedJobs / (modInputs.bookingToCompletedRate / 100);
+                    const leads = bookings / (modInputs.leadToBookingRate / 100);
+                    const monthlyAdSpend = modInputs.dailyAdSpend * 30;
+                    const revenue = completedJobs * modInputs.aov;
+                    const profit = revenue - (completedJobs * modInputs.aov * 0.35) - (completedJobs * modInputs.equipCostPerJob) - (completedJobs * modInputs.overheadPerJob) - monthlyAdSpend;
+                    return { revenue, profit, margin: revenue > 0 ? (profit / revenue) * 100 : 0, leads };
+                };
+                
+                return {
+                    conservative: { ...calcScenario(conservative), label: 'Conservative (-10%)' },
+                    base: { ...base, label: 'Base Case' },
+                    aggressive: { ...calcScenario(aggressive), label: 'Aggressive (+15%)' }
+                };
+            },
+            
+            // GAP FIX #9: Industry Benchmark Comparison
+            getIndustryBenchmarks() {
+                return {
+                    cpc: { avg: 18, good: 12, excellent: 8 },
+                    leadToBookingRate: { avg: 25, good: 30, excellent: 35 },
+                    bookingToCompletedRate: { avg: 80, good: 85, excellent: 90 },
+                    netMargin: { avg: 10, good: 15, excellent: 20 },
+                    adSpendPercent: { avg: 25, good: 20, excellent: 15 }
+                };
+            },
+            
+            // GAP FIX #8: Early Warning System
+            generateEarlyWarnings(results) {
+                const i = this.inputs;
+                const warnings = [];
+                const benchmarks = this.getIndustryBenchmarks();
+                
+                // Early warnings at 80% of thresholds
+                if (i.leadToBookingRate < benchmarks.leadToBookingRate.avg * 0.8) {
+                    warnings.push({ level: 'warning', message: `Booking rate (${i.leadToBookingRate}%) approaching threshold - optimize follow-up` });
+                }
+                
+                if (i.bookingToCompletedRate < benchmarks.bookingToCompletedRate.avg * 0.8) {
+                    warnings.push({ level: 'warning', message: `Show rate (${i.bookingToCompletedRate}%) approaching threshold - review booking process` });
+                }
+                
+                if (results.netMargin < benchmarks.netMargin.avg * 0.8 && results.netMargin > 0) {
+                    warnings.push({ level: 'warning', message: `Margin (${results.netMargin.toFixed(1)}%) below target - review costs` });
+                }
+                
+                const adSpendPercent = results.monthlyRevenue > 0 ? (results.monthlyAdSpend / results.monthlyRevenue) * 100 : 0;
+                if (adSpendPercent > benchmarks.adSpendPercent.avg * 0.8 && adSpendPercent < benchmarks.adSpendPercent.avg) {
+                    warnings.push({ level: 'info', message: `Ad spend at ${adSpendPercent.toFixed(1)}% of revenue - monitor efficiency` });
+                }
+                
+                // Capacity utilization warning
+                const capacityUtil = (i.jobsPerTechPerDay / 5) * 100; // 5 jobs/day = 100% utilization
+                if (capacityUtil < 50) {
+                    warnings.push({ level: 'info', message: `Low capacity utilization (${capacityUtil.toFixed(0)}%) - consider adding jobs or reducing techs` });
+                } else if (capacityUtil > 90) {
+                    warnings.push({ level: 'warning', message: `High capacity utilization (${capacityUtil.toFixed(0)}%) - risk of burnout or delays` });
+                }
+                
+                return warnings;
+            },
+            
+            // GAP FIX #14: Extraction-Driven Intelligence
+            detectBusinessStage(extractedText) {
+                const lower = extractedText.toLowerCase();
+                const indicators = {
+                    early: ['first customers', 'getting started', 'just starting', 'looking to acquire', 'early stage', 'new'],
+                    scaling: ['scale', 'growing', 'expanding', 'adding', 'increase', 'ramp up'],
+                    established: ['current', 'existing', 'running', 'operating', 'active']
+                };
+                
+                for (const [stage, keywords] of Object.entries(indicators)) {
+                    if (keywords.some(kw => lower.includes(kw))) {
+                        return stage;
+                    }
+                }
+                return 'unknown';
+            },
+            
+            // GAP FIX #11: Intelligent Default Ranges
+            getDefaultRanges(field) {
+                const ranges = {
+                    cpc: { min: 10, max: 30, typical: '15-20', unit: '$' },
+                    leadToBookingRate: { min: 15, max: 40, typical: '20-30', unit: '%' },
+                    bookingToCompletedRate: { min: 70, max: 95, typical: '80-90', unit: '%' },
+                    jobsPerTechPerDay: { min: 1, max: 6, typical: '2-4', unit: 'jobs' },
+                    aov: { min: 200, max: 1500, typical: '300-800', unit: '$' },
+                    netMargin: { min: 5, max: 25, typical: '10-15', unit: '%' }
+                };
+                return ranges[field] || null;
+            },
                 
                 Object.keys(scenarios).forEach(key => {
                     const mod = scenarios[key].modifier;
@@ -10477,6 +10605,13 @@ async function loadRecommendationsForFilter() {
                     constraints.push(`⚠️ Warning: Ad spend set but no leads needed (check capacity)`);
                 }
                 
+                // GAP FIX #8: Early warnings (proactive alerts)
+                const earlyWarnings = this.generateEarlyWarnings({
+                    netMargin,
+                    monthlyAdSpend,
+                    monthlyRevenue
+                });
+                
                 // GAP FIX #13: Auto-Optimization Engine - Rank suggestions by ROI impact
                 if (recommendations.length > 1) {
                     // Calculate impact score for each recommendation
@@ -10592,6 +10727,12 @@ async function loadRecommendationsForFilter() {
                 if (chartsEl) {
                     chartsEl.outerHTML = this.renderCharts(results);
                 }
+                
+                // GAP FIX #7: Auto-save forecast for tracking (debounced)
+                clearTimeout(this.saveTimer);
+                this.saveTimer = setTimeout(() => {
+                    this.saveForecastScenario();
+                }, 5000); // Save 5 seconds after last change
             },
             
             render() {

@@ -1,0 +1,216 @@
+<!-- ========================================
+     HOME2SMART GLOBAL TRACKING CONFIG (FIXED)
+     Paste this into GoHighLevel Header Tracking
+     ======================================== -->
+
+<!-- Meta Pixel Base Code (guarded, immediate load in <head>) -->
+<script>
+  (function(){
+    if (window.__H2S_FB_INIT__) return; // guard
+    // Standard Meta Pixel loader
+    !function(f,b,e,v,n,t,s){
+      if(f.fbq) return; n=f.fbq=function(){ n.callMethod?
+      n.callMethod.apply(n,arguments):n.queue.push(arguments) };
+      if(!f._fbq) f._fbq=n; n.push=n; n.loaded=!0; n.version='2.0'; n.queue=[];
+      t=b.createElement(e); t.async=!0; t.src=v; s=b.getElementsByTagName(e)[0];
+      s.parentNode.insertBefore(t,s)
+    }(window, document, 'script', 'https://connect.facebook.net/en_US/fbevents.js');
+
+    // Initialize and track PageView once
+    try {
+      fbq('init','2384221445259822');
+      fbq('track','PageView');
+      window.__H2S_FB_INIT__ = true;
+    } catch(e) { console.warn('[Meta Pixel] init failed', e); }
+  })();
+</script>
+
+<!-- Noscript fallback -->
+<noscript>
+  <img height="1" width="1" style="display:none" 
+       src="https://www.facebook.com/tr?id=2384221445259822&ev=PageView&noscript=1" 
+       alt=""/>
+</noscript>
+
+<!-- H2S Visitor/Session Enforcement & Backend Tracking (FIXED) -->
+<script>
+(function(){
+  var ls = window.localStorage;
+  
+  // FIXED: Proper UUID v4 fallback (matches bundles.html)
+  function uuidv4Fallback() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      var r = Math.random() * 16 | 0;
+      var v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  
+  // IMPROVED: Error handling for localStorage
+  function getOrCreateVisitorId() {
+    try {
+      var vid = ls.getItem('h2s_visitor_id');
+      if (!vid) {
+        vid = (self.crypto && self.crypto.randomUUID) 
+          ? self.crypto.randomUUID() 
+          : uuidv4Fallback();
+        try {
+          ls.setItem('h2s_visitor_id', vid);
+        } catch(e) {
+          console.warn('[H2S Tracking] localStorage write failed, using in-memory ID');
+          window.__H2S_VISITOR_ID__ = vid;
+          return vid;
+        }
+      }
+      return vid;
+    } catch(e) {
+      console.error('[H2S Tracking] localStorage access failed', e);
+      if (!window.__H2S_VISITOR_ID__) {
+        window.__H2S_VISITOR_ID__ = 'temp_' + Date.now() + '_' + Math.random().toString(36).slice(2);
+      }
+      return window.__H2S_VISITOR_ID__;
+    }
+  }
+  
+  function getOrCreateSessionId() {
+    try {
+      var sid = ls.getItem('h2s_session_id');
+      if (!sid) {
+        sid = (self.crypto && self.crypto.randomUUID) 
+          ? self.crypto.randomUUID() 
+          : uuidv4Fallback();
+        try {
+          ls.setItem('h2s_session_id', sid);
+        } catch(e) {
+          console.warn('[H2S Tracking] localStorage write failed, using in-memory ID');
+          window.__H2S_SESSION_ID__ = sid;
+          return sid;
+        }
+      }
+      return sid;
+    } catch(e) {
+      console.error('[H2S Tracking] localStorage access failed', e);
+      if (!window.__H2S_SESSION_ID__) {
+        window.__H2S_SESSION_ID__ = 'temp_' + Date.now() + '_' + Math.random().toString(36).slice(2);
+      }
+      return window.__H2S_SESSION_ID__;
+    }
+  }
+  
+  // ADDED: Extract UTM parameters
+  function getUTMParams() {
+    try {
+      var urlParams = new URLSearchParams(window.location.search);
+      return {
+        utm_source: urlParams.get('utm_source') || null,
+        utm_medium: urlParams.get('utm_medium') || null,
+        utm_campaign: urlParams.get('utm_campaign') || null,
+        utm_term: urlParams.get('utm_term') || null,
+        utm_content: urlParams.get('utm_content') || null
+      };
+    } catch(e) {
+      return {
+        utm_source: null,
+        utm_medium: null,
+        utm_campaign: null,
+        utm_term: null,
+        utm_content: null
+      };
+    }
+  }
+  
+  // IMPROVED: Backend tracking helper with UTM and timestamp
+  window.h2sSendBackend = function(event_type, params) {
+    params = params || {};
+    var visitor_id = getOrCreateVisitorId();
+    var session_id = getOrCreateSessionId();
+    var utmParams = getUTMParams();
+    
+    var payload = {
+      event_type: event_type,
+      occurred_at: new Date().toISOString(), // ADDED: Explicit timestamp
+      page_url: location.href,
+      page_path: location.pathname,
+      referrer: document.referrer || '(direct)',
+      user_agent: navigator.userAgent,
+      visitor_id: visitor_id,
+      session_id: session_id,
+      utm_source: utmParams.utm_source,      // ADDED: UTM tracking
+      utm_medium: utmParams.utm_medium,
+      utm_campaign: utmParams.utm_campaign,
+      utm_term: utmParams.utm_term,
+      utm_content: utmParams.utm_content
+    };
+    
+    // Merge custom params (override UTM if explicitly provided)
+    for (var k in params) { 
+      if (params.hasOwnProperty(k)) {
+        payload[k] = params[k]; 
+      }
+    }
+    
+    try {
+      fetch('https://h2s-backend.vercel.app/api/track', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      }).then(function(res){
+        if (!res.ok) {
+          // Get error details from response
+          res.json().then(function(data) {
+            console.error('[Track] Database error:', data);
+            // Don't break the page - just log the error
+          }).catch(function() {
+            console.warn('[H2S Backend] Error', { 
+              status: res.status, 
+              event_type: event_type,
+              visitor_id: visitor_id.substring(0, 13) + '...'
+            });
+          });
+        }
+      }).catch(function(err){
+        console.error('[H2S Backend] Fetch failed', err);
+      });
+    } catch(e) {
+      console.error('[H2S Backend] Exception', e);
+    }
+  };
+  
+  // ADDED: Auto-send page_view to backend (debounced)
+  (function autoPageView() {
+    if (document.readyState === 'complete') {
+      setTimeout(function() {
+        window.h2sSendBackend('page_view');
+      }, 100);
+    } else {
+      var loadHandler = function() {
+        setTimeout(function() {
+          window.h2sSendBackend('page_view');
+        }, 100);
+        window.removeEventListener('load', loadHandler);
+      };
+      window.addEventListener('load', loadHandler);
+    }
+  })();
+})();
+</script>
+
+<!-- Helper: standardized page event wrapper -->
+<script>
+  window.h2sFbTrack = function(eventName, params){
+    try{
+      var extra = {
+        page_path: location.pathname,
+        page_url: location.href,
+        page_title: document.title
+      };
+      fbq('track', eventName, Object.assign(extra, params||{}));
+    } catch(e){ console.warn('[Meta Pixel] track failed', e); }
+  };
+</script>
+
+<!-- Initialization Complete -->
+<script>
+  console.log('[Global Tracking] Initialized: Meta Pixel + Backend Tracking (Fixed)');
+</script>
+

@@ -1,0 +1,1414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="format-detection" content="telephone=no">
+    <title>Employee Dashboard - Home2Smart</title>
+    
+    <style>
+        /* ===== GHL ISOLATION ===== */
+        #employee-dashboard {
+            all: initial;
+            box-sizing: border-box;
+            display: block;
+            font-family: Archivo, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+            background: #0a2a5a;
+            color: #ffffff;
+            min-height: 100vh;
+            position: relative;
+            isolation: isolate;
+            overflow-x: hidden;
+            width: 100%;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        #employee-dashboard * {
+            box-sizing: border-box;
+        }
+
+        /* ===== DESIGN TOKENS (Match Dashboard.html) ===== */
+        #employee-dashboard {
+            --cobalt: #0a2a5a;
+            --azure: #1493ff;
+            --white: #ffffff;
+            --success: #34A853;
+            --warning: #FBBC04;
+            --danger: #EA4335;
+            --light: #F8F9FA;
+            --border: #e7eaf0;
+            --ease: cubic-bezier(.22,.8,.32,1);
+            --ease-smooth: cubic-bezier(.16,.84,.44,1);
+            --elev-1: 0 2px 6px rgba(0,0,0,.20), 0 6px 18px rgba(0,0,0,.14);
+            --elev-2: 0 6px 14px rgba(0,0,0,.24), 0 18px 28px rgba(0,0,0,.18);
+            --elev-card: 0 2px 10px rgba(0,0,0,.08);
+            --elev-card-lg: 0 16px 36px rgba(0,0,0,.22);
+            
+            /* Unified Spacing System */
+            --page-pad: clamp(16px, 4vw, 32px);
+            --gap-sm: 8px;
+            --gap-md: 16px;
+            --gap-lg: 24px;
+            --radius: 12px;
+            --border: #e7eaf0;
+            --surface: #ffffff;
+            --text: #0a2a5a;
+            --muted: rgba(10, 42, 90, 0.6);
+            --control-h: 40px;
+        }
+
+        /* ===== LAYOUT ===== */
+        #employee-dashboard .dashboard-layout {
+            display: flex;
+            min-height: 100vh;
+        }
+
+        /* ===== SIDEBAR (Desktop) ===== */
+        #employee-dashboard .sidebar {
+            width: 240px;
+            background: var(--white);
+            border-right: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            position: fixed;
+            left: 0;
+            top: 0;
+            height: 100vh;
+            z-index: 100;
+            transition: transform 0.3s var(--ease);
+            box-shadow: var(--elev-card);
+        }
+
+        #employee-dashboard .sidebar.collapsed {
+            width: 64px;
+        }
+
+        #employee-dashboard .sidebar-header {
+            padding: var(--gap-md);
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            min-height: 64px;
+        }
+
+        #employee-dashboard .sidebar-logo {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            font-weight: 900;
+            font-size: 18px;
+            color: var(--cobalt);
+            text-transform: lowercase;
+        }
+
+        #employee-dashboard .sidebar-logo img {
+            width: 32px;
+            height: 32px;
+        }
+
+        #employee-dashboard .sidebar.collapsed .sidebar-logo-text {
+            display: none;
+        }
+
+        #employee-dashboard .sidebar-toggle {
+            width: 32px;
+            height: 32px;
+            border: none;
+            background: transparent;
+            cursor: pointer;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--cobalt);
+            opacity: 0.7;
+            font-size: 18px;
+        }
+
+        #employee-dashboard .sidebar-toggle:hover {
+            background: var(--light);
+            opacity: 1;
+        }
+
+        #employee-dashboard .sidebar.collapsed .sidebar-toggle {
+            margin: 0 auto;
+        }
+
+        #employee-dashboard .sidebar-nav {
+            flex: 1;
+            padding: var(--gap-md) 0;
+            overflow-y: auto;
+        }
+
+        #employee-dashboard .nav-item {
+            display: flex;
+            align-items: center;
+            gap: var(--gap-md);
+            padding: 12px 24px;
+            color: var(--cobalt);
+            text-decoration: none;
+            font-size: 15px;
+            font-weight: 600;
+            transition: all 0.2s var(--ease);
+            border-left: 3px solid transparent;
+            cursor: pointer;
+        }
+
+        #employee-dashboard .nav-item:hover {
+            background: var(--light);
+            border-left-color: var(--azure);
+        }
+
+        #employee-dashboard .nav-item.active {
+            background: rgba(10, 42, 90, 0.05);
+            border-left-color: var(--cobalt);
+            color: var(--cobalt);
+            font-weight: 700;
+        }
+
+        #employee-dashboard .nav-item-icon {
+            width: 20px;
+            text-align: center;
+            font-size: 18px;
+        }
+
+        #employee-dashboard .sidebar.collapsed .nav-item-text {
+            display: none;
+        }
+
+        /* ===== MOBILE DRAWER ===== */
+        #employee-dashboard .mobile-drawer {
+            position: fixed;
+            left: 0;
+            top: 0;
+            width: 280px;
+            height: 100vh;
+            background: var(--white);
+            box-shadow: var(--elev-card-lg);
+            z-index: 1000;
+            transform: translateX(-100%);
+            transition: transform 0.3s var(--ease);
+            display: none;
+        }
+
+        #employee-dashboard .mobile-drawer.open {
+            transform: translateX(0);
+        }
+
+        #employee-dashboard .mobile-drawer-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.5);
+            z-index: 999;
+            display: none;
+        }
+
+        #employee-dashboard .mobile-drawer-overlay.open {
+            display: block;
+        }
+
+        /* ===== MAIN CONTENT ===== */
+        #employee-dashboard .main-content {
+            flex: 1;
+            margin-left: 240px;
+            transition: margin-left 0.3s var(--ease);
+            background: var(--cobalt);
+            min-height: 100vh;
+        }
+
+        #employee-dashboard .sidebar.collapsed ~ .main-content {
+            margin-left: 64px;
+        }
+
+        #employee-dashboard .page-header {
+            background: var(--white);
+            border-bottom: 1px solid var(--border);
+            padding: 12px var(--page-pad);
+            position: sticky;
+            top: 0;
+            z-index: 50;
+            box-shadow: var(--elev-card);
+        }
+
+        #employee-dashboard .page-header-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 0;
+        }
+
+        #employee-dashboard .mobile-menu-btn {
+            display: none;
+            width: 40px;
+            height: 40px;
+            border: none;
+            background: transparent;
+            cursor: pointer;
+            border-radius: var(--radius);
+            font-size: 20px;
+            color: var(--cobalt);
+            transition: all 0.15s var(--ease);
+        }
+
+        #employee-dashboard .mobile-menu-btn:hover {
+            background: var(--light);
+        }
+
+        #employee-dashboard .mobile-menu-btn:active {
+            transform: scale(0.95);
+        }
+
+        #employee-dashboard .page-title {
+            font-size: clamp(20px, 3vw, 28px);
+            font-weight: 900;
+            color: var(--cobalt);
+            margin: 0;
+            text-transform: lowercase;
+        }
+
+        #employee-dashboard .page-content {
+            padding: var(--page-pad);
+            max-width: none;
+            margin: 0;
+        }
+
+        /* ===== CARDS ===== */
+        #employee-dashboard .card {
+            background: var(--white);
+            border-radius: var(--radius);
+            padding: var(--gap-lg);
+            box-shadow: var(--elev-card);
+            border: 1px solid var(--border);
+            margin-bottom: var(--gap-lg);
+        }
+
+        #employee-dashboard .card-title {
+            font-size: 18px;
+            font-weight: 700;
+            color: var(--cobalt);
+            margin-bottom: var(--gap-md);
+        }
+
+        /* ===== BUTTONS ===== */
+        #employee-dashboard .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            height: var(--control-h);
+            padding: 0 var(--gap-md);
+            border: none;
+            border-radius: 10px;
+            font-size: 15px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.2s var(--ease);
+            font-family: inherit;
+        }
+
+        #employee-dashboard .btn-primary {
+            background: var(--cobalt);
+            color: var(--white);
+        }
+
+        #employee-dashboard .btn-primary:hover {
+            background: #083a6f;
+            transform: translateY(-1px);
+            box-shadow: var(--elev-1);
+        }
+
+        #employee-dashboard .btn-primary:active {
+            transform: translateY(0);
+        }
+
+        #employee-dashboard .btn-success {
+            background: var(--success);
+            color: var(--white);
+        }
+
+        #employee-dashboard .btn-success:hover {
+            background: #2d8f47;
+            transform: translateY(-1px);
+            box-shadow: var(--elev-1);
+        }
+
+        #employee-dashboard .btn-danger {
+            background: var(--danger);
+            color: var(--white);
+        }
+
+        #employee-dashboard .btn-danger:hover {
+            background: #d33a2a;
+            transform: translateY(-1px);
+            box-shadow: var(--elev-1);
+        }
+
+        #employee-dashboard .btn:focus {
+            outline: 2px solid var(--azure);
+            outline-offset: 2px;
+        }
+
+        #employee-dashboard .btn:active {
+            transform: translateY(0);
+            transition: transform 0.1s;
+        }
+
+        #employee-dashboard .nav-item:focus {
+            outline: 2px solid var(--azure);
+            outline-offset: -2px;
+        }
+
+        #employee-dashboard .mobile-menu-btn:focus {
+            outline: 2px solid var(--azure);
+            outline-offset: 2px;
+        }
+
+        #employee-dashboard input:focus,
+        #employee-dashboard textarea:focus {
+            outline: 2px solid var(--azure);
+            outline-offset: 2px;
+            border-color: var(--azure);
+        }
+
+        /* ===== STATS CARDS ===== */
+        #employee-dashboard .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+            gap: var(--gap-md);
+            margin-bottom: var(--gap-lg);
+        }
+
+        #employee-dashboard .stat-card {
+            padding: var(--gap-md);
+            background: var(--surface);
+            border-radius: var(--radius);
+            box-shadow: var(--elev-card);
+        }
+
+        #employee-dashboard .stat-value {
+            font-size: 24px;
+            font-weight: 700;
+            color: var(--text);
+            line-height: 1.2;
+        }
+
+        #employee-dashboard .stat-label {
+            font-size: 13px;
+            color: var(--muted);
+            margin-top: 4px;
+        }
+
+        #employee-dashboard .stat-error {
+            font-size: 11px;
+            color: var(--danger);
+            margin-top: 4px;
+        }
+
+        /* ===== ACTION CARDS ===== */
+        #employee-dashboard .action-list {
+            display: flex;
+            flex-direction: column;
+            gap: var(--gap-sm);
+        }
+
+        #employee-dashboard .action-card {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: var(--gap-md);
+            background: var(--surface);
+            border-radius: var(--radius);
+            box-shadow: var(--elev-card);
+            transition: all 0.15s var(--ease);
+        }
+
+        #employee-dashboard .action-card:hover {
+            box-shadow: var(--elev-1);
+            transform: translateY(-1px);
+        }
+
+        #employee-dashboard .action-text {
+            color: var(--text);
+            font-weight: 600;
+            font-size: 15px;
+        }
+
+        /* ===== OFFER/JOB CARDS ===== */
+        #employee-dashboard .item-list {
+            display: flex;
+            flex-direction: column;
+            gap: var(--gap-md);
+        }
+
+        #employee-dashboard .item-card {
+            padding: var(--gap-md);
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            box-shadow: var(--elev-card);
+        }
+
+        #employee-dashboard .item-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: start;
+            margin-bottom: var(--gap-sm);
+            gap: var(--gap-md);
+        }
+
+        #employee-dashboard .item-title {
+            font-weight: 700;
+            font-size: 16px;
+            color: var(--text);
+            margin-bottom: 4px;
+        }
+
+        #employee-dashboard .item-meta {
+            font-size: 14px;
+            color: var(--muted);
+            line-height: 1.5;
+        }
+
+        #employee-dashboard .item-actions {
+            display: flex;
+            gap: var(--gap-sm);
+            flex-shrink: 0;
+        }
+
+        #employee-dashboard .item-description {
+            font-size: 14px;
+            color: var(--muted);
+            margin-top: var(--gap-sm);
+            line-height: 1.5;
+        }
+
+        /* ===== PAGES ===== */
+        #employee-dashboard .page {
+            display: none;
+        }
+
+        #employee-dashboard .page.active {
+            display: block;
+        }
+
+        /* ===== MOBILE RESPONSIVE ===== */
+        @media (max-width: 768px) {
+            #employee-dashboard .sidebar {
+                transform: translateX(-100%);
+            }
+
+            #employee-dashboard .main-content {
+                margin-left: 0;
+            }
+
+            #employee-dashboard .mobile-menu-btn {
+                display: flex;
+                align-items: center;
+                justify-content: center;
+            }
+
+            #employee-dashboard .mobile-drawer {
+                display: block;
+            }
+
+            #employee-dashboard .page-content {
+                padding: var(--spacing-md);
+            }
+
+            #employee-dashboard .page-header {
+                padding: var(--spacing-md);
+            }
+
+            #employee-dashboard .page-title {
+                font-size: 20px;
+            }
+
+            #employee-dashboard .card {
+                padding: var(--spacing-md);
+            }
+        }
+
+        /* ===== SMALL MOBILE (360px, 390px) ===== */
+        @media (max-width: 390px) {
+            #employee-dashboard .page-content {
+                padding: var(--spacing-sm);
+            }
+
+            #employee-dashboard .card {
+                padding: var(--spacing-sm);
+                margin-bottom: var(--spacing-md);
+            }
+
+            #employee-dashboard .card-title {
+                font-size: 16px;
+            }
+
+            #employee-dashboard .btn {
+                height: 36px;
+                padding: 0 var(--spacing-sm);
+                font-size: 14px;
+            }
+
+            #employee-dashboard .mobile-drawer {
+                width: 260px;
+            }
+
+            #employee-dashboard .page-header {
+                padding: var(--spacing-sm) var(--spacing-md);
+            }
+
+            #employee-dashboard .page-title {
+                font-size: 18px;
+            }
+
+            /* Prevent horizontal overflow */
+            #employee-dashboard * {
+                max-width: 100%;
+                word-wrap: break-word;
+            }
+
+            #employee-dashboard .card,
+            #employee-dashboard .page-content,
+            #employee-dashboard .main-content {
+                overflow-x: hidden;
+            }
+        }
+
+        /* ===== UTILITIES ===== */
+        #employee-dashboard .empty-state {
+            text-align: center;
+            padding: var(--gap-lg);
+            color: rgba(255, 255, 255, 0.7);
+            font-size: 15px;
+        }
+
+        #employee-dashboard .empty-state.error {
+            text-align: left;
+            color: var(--danger);
+            background: rgba(234, 67, 53, 0.1);
+            border-radius: var(--radius);
+            padding: var(--gap-md);
+            margin: var(--gap-md) 0;
+        }
+
+        #employee-dashboard .empty-state.error p {
+            margin: 0 0 var(--gap-sm) 0;
+        }
+
+        #employee-dashboard .empty-state.error p:last-child {
+            margin-bottom: 0;
+        }
+
+        #employee-dashboard .spinner {
+            width: 40px;
+            height: 40px;
+            border: 3px solid var(--border);
+            border-top-color: var(--azure);
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+            margin: var(--gap-lg) auto;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <div id="employee-dashboard">
+        <div class="dashboard-layout">
+            <!-- Desktop Sidebar -->
+            <aside class="sidebar" id="sidebar">
+                <div class="sidebar-header">
+                    <div class="sidebar-logo">
+                        <img src="https://cdn.jsdelivr.net/gh/gkstrmtm/home2smart-assets@main/logo-180.png" alt="H2S">
+                        <span class="sidebar-logo-text">Employee</span>
+                    </div>
+                    <button class="sidebar-toggle" onclick="toggleSidebar()" aria-label="Toggle sidebar">
+                        <span id="sidebarToggleIcon">◀</span>
+                    </button>
+                </div>
+                <nav class="sidebar-nav">
+                    <a class="nav-item active" data-page="dashboard" onclick="switchPage('dashboard')">
+                        <span class="nav-item-icon">🏠</span>
+                        <span class="nav-item-text">Dashboard</span>
+                    </a>
+                    <a class="nav-item" data-page="offers" onclick="switchPage('offers')">
+                        <span class="nav-item-icon">📋</span>
+                        <span class="nav-item-text">Offers</span>
+                    </a>
+                    <a class="nav-item" data-page="jobs" onclick="switchPage('jobs')">
+                        <span class="nav-item-icon">💼</span>
+                        <span class="nav-item-text">Jobs</span>
+                    </a>
+                    <a class="nav-item" data-page="completed" onclick="switchPage('completed')">
+                        <span class="nav-item-icon">✅</span>
+                        <span class="nav-item-text">Completed</span>
+                    </a>
+                    <a class="nav-item" data-page="announcements" onclick="switchPage('announcements')">
+                        <span class="nav-item-icon">📢</span>
+                        <span class="nav-item-text">Announcements</span>
+                    </a>
+                    <a class="nav-item" data-page="account" onclick="switchPage('account')">
+                        <span class="nav-item-icon">👤</span>
+                        <span class="nav-item-text">Account</span>
+                    </a>
+                    <a class="nav-item" data-page="settings" onclick="switchPage('settings')">
+                        <span class="nav-item-icon">⚙️</span>
+                        <span class="nav-item-text">Settings</span>
+                    </a>
+                </nav>
+            </aside>
+
+            <!-- Mobile Drawer -->
+            <div class="mobile-drawer-overlay" id="mobileDrawerOverlay" onclick="closeMobileDrawer()"></div>
+            <aside class="mobile-drawer" id="mobileDrawer">
+                <div class="sidebar-header">
+                    <div class="sidebar-logo">
+                        <img src="https://cdn.jsdelivr.net/gh/gkstrmtm/home2smart-assets@main/logo-180.png" alt="H2S">
+                        <span class="sidebar-logo-text">Employee</span>
+                    </div>
+                    <button class="sidebar-toggle" onclick="closeMobileDrawer()">✕</button>
+                </div>
+                <nav class="sidebar-nav">
+                    <a class="nav-item active" data-page="dashboard" onclick="switchPage('dashboard')">
+                        <span class="nav-item-icon">🏠</span>
+                        <span class="nav-item-text">Dashboard</span>
+                    </a>
+                    <a class="nav-item" data-page="offers" onclick="switchPage('offers')">
+                        <span class="nav-item-icon">📋</span>
+                        <span class="nav-item-text">Offers</span>
+                    </a>
+                    <a class="nav-item" data-page="jobs" onclick="switchPage('jobs')">
+                        <span class="nav-item-icon">💼</span>
+                        <span class="nav-item-text">Jobs</span>
+                    </a>
+                    <a class="nav-item" data-page="completed" onclick="switchPage('completed')">
+                        <span class="nav-item-icon">✅</span>
+                        <span class="nav-item-text">Completed</span>
+                    </a>
+                    <a class="nav-item" data-page="announcements" onclick="switchPage('announcements')">
+                        <span class="nav-item-icon">📢</span>
+                        <span class="nav-item-text">Announcements</span>
+                    </a>
+                    <a class="nav-item" data-page="account" onclick="switchPage('account')">
+                        <span class="nav-item-icon">👤</span>
+                        <span class="nav-item-text">Account</span>
+                    </a>
+                    <a class="nav-item" data-page="settings" onclick="switchPage('settings')">
+                        <span class="nav-item-icon">⚙️</span>
+                        <span class="nav-item-text">Settings</span>
+                    </a>
+                </nav>
+            </aside>
+
+            <!-- Main Content -->
+            <main class="main-content">
+                <div class="page-header">
+                    <div class="page-header-top">
+                        <button class="mobile-menu-btn" onclick="openMobileDrawer()">☰</button>
+                        <h1 class="page-title" id="pageTitle">Dashboard</h1>
+                    </div>
+                </div>
+
+                <div class="page-content">
+                    <!-- Dashboard Home Page -->
+                    <div class="page active" id="page-dashboard">
+                        <div class="card">
+                            <h2 class="card-title">Quick Overview</h2>
+                            <div id="dashboardStats">
+                                <div class="spinner"></div>
+                            </div>
+                        </div>
+                        <div class="card">
+                            <h2 class="card-title">Next Actions</h2>
+                            <div id="nextActions">
+                                <div class="spinner"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Offers Page -->
+                    <div class="page" id="page-offers">
+                        <div class="card">
+                            <h2 class="card-title">Job Offers</h2>
+                            <div id="offersList">
+                                <div class="spinner"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Jobs Page -->
+                    <div class="page" id="page-jobs">
+                        <div class="card">
+                            <h2 class="card-title">Upcoming Jobs</h2>
+                            <div id="jobsList">
+                                <div class="spinner"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Completed Page -->
+                    <div class="page" id="page-completed">
+                        <div class="card">
+                            <h2 class="card-title">Completed Jobs</h2>
+                            <div id="completedList">
+                                <div class="spinner"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Announcements Page -->
+                    <div class="page" id="page-announcements">
+                        <div class="card">
+                            <h2 class="card-title">Announcements</h2>
+                            <div id="announcementsList">
+                                <div class="spinner"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Account Page -->
+                    <div class="page" id="page-account">
+                        <div class="card">
+                            <h2 class="card-title">Profile</h2>
+                            <div id="accountProfile">
+                                <div class="spinner"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Settings Page -->
+                    <div class="page" id="page-settings">
+                        <div class="card">
+                            <h2 class="card-title">Preferences</h2>
+                            <div id="settingsContent">
+                                <p>Notification preferences and other settings coming soon.</p>
+                            </div>
+                        </div>
+                        <div class="card">
+                            <h2 class="card-title">System Check</h2>
+                            <div id="systemCheckPanel">
+                                <div style="margin-bottom: var(--spacing-md);">
+                                    <label style="display: block; margin-bottom: var(--spacing-sm); font-weight: 600;">Admin Secret Key</label>
+                                    <input type="password" id="adminSecretKey" placeholder="Enter secret key" style="width: 100%; max-width: 400px; height: 40px; padding: 0 var(--spacing-md); border: 1px solid var(--color-border); border-radius: var(--radius-md); font-size: 15px;">
+                                </div>
+                                <button class="btn btn-primary" id="systemCheckBtn" onclick="runSystemCheck(event)" style="margin-bottom: var(--spacing-lg);">
+                                    🔍 Test Notifications
+                                </button>
+                                <div id="systemCheckResults" style="display: none;">
+                                    <div style="background: var(--color-bg-secondary); padding: var(--spacing-md); border-radius: var(--radius-md); margin-bottom: var(--spacing-md);">
+                                        <pre id="systemCheckLog" style="margin: 0; font-size: 13px; white-space: pre-wrap; word-break: break-all;"></pre>
+                                    </div>
+                                    <button class="btn" onclick="copySystemCheckLog()" style="background: var(--color-bg-secondary);">
+                                        📋 Copy Debug Log
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </main>
+        </div>
+    </div>
+
+    <script>
+        // Configuration
+        const API_URL = 'https://backend-tabari-ropers-projects-6f2e090b.vercel.app/api/v1';
+        const ADMIN_SECRET_KEY = 'H2S_ADMIN_2024'; // TODO: Move to env or secure storage
+
+        // State
+        let currentPage = 'dashboard';
+        let sidebarCollapsed = false;
+
+        // Navigation
+        function switchPage(page) {
+            currentPage = page;
+            
+            // Update nav items
+            document.querySelectorAll('.nav-item').forEach(item => {
+                item.classList.remove('active');
+                if (item.dataset.page === page) {
+                    item.classList.add('active');
+                }
+            });
+
+            // Update pages
+            document.querySelectorAll('.page').forEach(p => {
+                p.classList.remove('active');
+            });
+            document.getElementById(`page-${page}`).classList.add('active');
+
+            // Update page title
+            const titles = {
+                dashboard: 'Dashboard',
+                offers: 'Offers',
+                jobs: 'Jobs',
+                completed: 'Completed',
+                announcements: 'Announcements',
+                account: 'Account',
+                settings: 'Settings'
+            };
+            document.getElementById('pageTitle').textContent = titles[page] || 'Dashboard';
+
+            // Close mobile drawer
+            closeMobileDrawer();
+
+            // Load page data
+            loadPageData(page);
+        }
+
+        function toggleSidebar() {
+            sidebarCollapsed = !sidebarCollapsed;
+            const sidebar = document.getElementById('sidebar');
+            const icon = document.getElementById('sidebarToggleIcon');
+            
+            if (sidebarCollapsed) {
+                sidebar.classList.add('collapsed');
+                icon.textContent = '▶';
+            } else {
+                sidebar.classList.remove('collapsed');
+                icon.textContent = '◀';
+            }
+        }
+
+        function openMobileDrawer() {
+            document.getElementById('mobileDrawer').classList.add('open');
+            document.getElementById('mobileDrawerOverlay').classList.add('open');
+        }
+
+        function closeMobileDrawer() {
+            document.getElementById('mobileDrawer').classList.remove('open');
+            document.getElementById('mobileDrawerOverlay').classList.remove('open');
+        }
+
+        // Page Data Loading
+        async function loadPageData(page) {
+            switch(page) {
+                case 'dashboard':
+                    await loadDashboard();
+                    break;
+                case 'offers':
+                    await loadOffers();
+                    break;
+                case 'jobs':
+                    await loadJobs();
+                    break;
+                case 'completed':
+                    await loadCompleted();
+                    break;
+                case 'announcements':
+                    await loadAnnouncements();
+                    break;
+                case 'account':
+                    await loadAccount();
+                    break;
+            }
+        }
+
+        async function loadDashboard() {
+            const statsEl = document.getElementById('dashboardStats');
+            const actionsEl = document.getElementById('nextActions');
+            
+            statsEl.innerHTML = '<div class="spinner"></div>';
+            actionsEl.innerHTML = '<div class="spinner"></div>';
+            
+            let pendingOffers = 0;
+            let upcomingJobs = 0;
+            let completedWeek = 0;
+            let offersError = false;
+            let jobsError = false;
+            let completedError = false;
+            
+            // Load pending offers count
+            try {
+                const offersRes = await fetch(`${API_URL}?action=offers&status=pending`);
+                if (!offersRes.ok) throw new Error(`HTTP ${offersRes.status}`);
+                const offersData = await offersRes.json();
+                if (offersData.ok && offersData.offers) {
+                    pendingOffers = offersData.offers.length;
+                } else if (offersData.error) {
+                    offersError = offersData.error;
+                }
+            } catch (e) {
+                offersError = e.message || 'Endpoint not configured';
+            }
+            
+            // Load upcoming jobs count
+            try {
+                const jobsRes = await fetch(`${API_URL}?action=jobs&status=upcoming&limit=3`);
+                if (!jobsRes.ok) throw new Error(`HTTP ${jobsRes.status}`);
+                const jobsData = await jobsRes.json();
+                if (jobsData.ok && jobsData.jobs) {
+                    upcomingJobs = jobsData.jobs.length;
+                } else if (jobsData.error) {
+                    jobsError = jobsData.error;
+                }
+            } catch (e) {
+                jobsError = e.message || 'Endpoint not configured';
+            }
+            
+            // Load completed this week
+            try {
+                const completedRes = await fetch(`${API_URL}?action=jobs&status=completed&period=week`);
+                if (!completedRes.ok) throw new Error(`HTTP ${completedRes.status}`);
+                const completedData = await completedRes.json();
+                if (completedData.ok && completedData.jobs) {
+                    completedWeek = completedData.jobs.length;
+                } else if (completedData.error) {
+                    completedError = completedData.error;
+                }
+            } catch (e) {
+                completedError = e.message || 'Endpoint not configured';
+            }
+            
+            // Render stats with error indicators
+            statsEl.innerHTML = `
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--gap-md);">
+                    <div style="padding: var(--gap-md); background: var(--white); border-radius: var(--radius); box-shadow: var(--elev-card);">
+                        <div style="font-size: 24px; font-weight: 700; color: var(--cobalt);">${pendingOffers}</div>
+                        <div style="font-size: 14px; color: var(--cobalt); opacity: 0.7;">Pending Offers</div>
+                        ${offersError ? `<div style="font-size: 11px; color: var(--danger); margin-top: 4px;">⚠ ${offersError}</div>` : ''}
+                    </div>
+                    <div style="padding: var(--gap-md); background: var(--white); border-radius: var(--radius); box-shadow: var(--elev-card);">
+                        <div style="font-size: 24px; font-weight: 700; color: var(--cobalt);">${upcomingJobs}</div>
+                        <div style="font-size: 14px; color: var(--cobalt); opacity: 0.7;">Upcoming Jobs</div>
+                        ${jobsError ? `<div style="font-size: 11px; color: var(--danger); margin-top: 4px;">⚠ ${jobsError}</div>` : ''}
+                    </div>
+                    <div style="padding: var(--gap-md); background: var(--white); border-radius: var(--radius); box-shadow: var(--elev-card);">
+                        <div style="font-size: 24px; font-weight: 700; color: var(--success);">${completedWeek}</div>
+                        <div style="font-size: 14px; color: var(--cobalt); opacity: 0.7;">Completed This Week</div>
+                        ${completedError ? `<div style="font-size: 11px; color: var(--danger); margin-top: 4px;">⚠ ${completedError}</div>` : ''}
+                    </div>
+                </div>
+            `;
+            
+            // Load next actions
+            const actions = [];
+            if (pendingOffers > 0) {
+                actions.push({
+                    type: 'offer',
+                    text: `${pendingOffers} offer${pendingOffers > 1 ? 's' : ''} need${pendingOffers === 1 ? 's' : ''} your response`,
+                    page: 'offers'
+                });
+            }
+            if (upcomingJobs > 0) {
+                actions.push({
+                    type: 'job',
+                    text: `${upcomingJobs} job${upcomingJobs > 1 ? 's' : ''} coming up`,
+                    page: 'jobs'
+                });
+            }
+
+            if (actions.length === 0 && !offersError && !jobsError) {
+                actionsEl.innerHTML = '<div class="empty-state"><p>No pending actions</p></div>';
+            } else if (offersError && jobsError) {
+                actionsEl.innerHTML = `<div class="empty-state error"><p>⚠ Unable to load actions. Endpoints not configured.</p></div>`;
+            } else {
+                actionsEl.innerHTML = `
+                    <div style="display: flex; flex-direction: column; gap: var(--gap-sm);">
+                        ${actions.map((a, idx) => `
+                            <div style="display: flex; align-items: center; justify-content: space-between; padding: var(--gap-md); background: var(--white); border-radius: var(--radius); box-shadow: var(--elev-card);">
+                                <span style="color: var(--cobalt); font-weight: 600;">${a.text}</span>
+                                <button class="btn btn-primary" onclick="switchPage('${a.page}')">View</button>
+                            </div>
+                        `).join('')}
+                    </div>
+                `;
+            }
+        }
+
+        async function loadOffers() {
+            const container = document.getElementById('offersList');
+            container.innerHTML = '<div class="spinner"></div>';
+            
+            try {
+                const response = await fetch(`${API_URL}?action=offers&status=pending`);
+                const data = await response.json();
+                
+                if (data.ok && data.offers && data.offers.length > 0) {
+                    container.innerHTML = `
+                        <div style="display: flex; flex-direction: column; gap: var(--gap-md);">
+                            ${data.offers.map(offer => `
+                                <div style="padding: var(--gap-md); background: var(--white); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--elev-card);">
+                                    <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: var(--gap-sm);">
+                                        <div>
+                                            <div style="font-weight: 700; font-size: 16px; margin-bottom: 4px; color: var(--cobalt);">${offer.jobTitle || 'Job Offer'}</div>
+                                            <div style="font-size: 14px; color: var(--cobalt); opacity: 0.7;">${offer.date || 'Date TBD'}</div>
+                                            <div style="font-size: 14px; color: var(--cobalt); opacity: 0.7;">$${offer.payRate || 'TBD'}/hr</div>
+                                        </div>
+                                        <div style="display: flex; gap: var(--gap-sm);">
+                                            <button class="btn btn-success" onclick="respondToOffer('${offer.id}', 'accept')">Accept</button>
+                                            <button class="btn btn-danger" onclick="respondToOffer('${offer.id}', 'decline')">Decline</button>
+                                        </div>
+                                    </div>
+                                    ${offer.description ? `<div style="font-size: 14px; color: var(--cobalt); opacity: 0.8; margin-top: var(--gap-sm);">${offer.description}</div>` : ''}
+                                </div>
+                            `).join('')}
+                        </div>
+                    `;
+                } else {
+                    container.innerHTML = '<div class="empty-state"><p>No pending offers</p></div>';
+                }
+            } catch (error) {
+                const errorMsg = error.message || 'Unknown error';
+                container.innerHTML = `
+                    <div class="empty-state error">
+                        <p style="font-weight: 600; margin-bottom: 8px;">⚠ Unable to load offers</p>
+                        <p style="font-size: 13px; opacity: 0.8;">${errorMsg.includes('fetch') ? 'Endpoint not configured' : errorMsg}</p>
+                        <p style="font-size: 12px; margin-top: 8px; opacity: 0.6;">Check backend API configuration</p>
+                    </div>
+                `;
+            }
+        }
+
+        async function respondToOffer(offerId, response) {
+            try {
+                const res = await fetch(`${API_URL}?action=respondToOffer`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ offerId, response })
+                });
+                const data = await res.json();
+                
+                if (data.ok) {
+                    alert(`Offer ${response === 'accept' ? 'accepted' : 'declined'} successfully`);
+                    loadOffers();
+                } else {
+                    alert(`Error: ${data.error || 'Failed to respond to offer'}`);
+                }
+            } catch (error) {
+                alert(`Error: ${error.message}`);
+            }
+        }
+
+        async function loadJobs() {
+            const container = document.getElementById('jobsList');
+            container.innerHTML = '<div class="spinner"></div>';
+            
+            try {
+                const response = await fetch(`${API_URL}?action=jobs&status=upcoming`);
+                const data = await response.json();
+                
+                if (data.ok && data.jobs && data.jobs.length > 0) {
+                    container.innerHTML = `
+                        <div style="display: flex; flex-direction: column; gap: var(--spacing-md);">
+                            ${data.jobs.map(job => `
+                                <div style="padding: var(--spacing-md); border: 1px solid var(--color-border); border-radius: var(--radius-md); cursor: pointer;" onclick="viewJobDetails('${job.id}')">
+                                    <div style="font-weight: 600; font-size: 16px; margin-bottom: var(--spacing-xs);">${job.title || 'Job'}</div>
+                                    <div style="font-size: 14px; color: var(--color-text-light); margin-bottom: var(--spacing-xs);">📅 ${job.date || 'Date TBD'}</div>
+                                    <div style="font-size: 14px; color: var(--color-text-light); margin-bottom: var(--spacing-xs);">📍 ${job.location || 'Location TBD'}</div>
+                                    ${job.customer ? `<div style="font-size: 14px; color: var(--color-text-light);">👤 ${job.customer}</div>` : ''}
+                                </div>
+                            `).join('')}
+                        </div>
+                    `;
+                } else {
+                    container.innerHTML = '<div class="empty-state"><p>No upcoming jobs</p></div>';
+                }
+            } catch (error) {
+                const errorMsg = error.message || 'Unknown error';
+                container.innerHTML = `
+                    <div class="empty-state error">
+                        <p style="font-weight: 600; margin-bottom: 8px;">⚠ Unable to load jobs</p>
+                        <p style="font-size: 13px; opacity: 0.8;">${errorMsg.includes('fetch') ? 'Endpoint not configured' : errorMsg}</p>
+                        <p style="font-size: 12px; margin-top: 8px; opacity: 0.6;">Check backend API configuration</p>
+                    </div>
+                `;
+            }
+        }
+
+        function viewJobDetails(jobId) {
+            // TODO: Open job details modal/drawer
+            alert(`Job details for ${jobId} - Coming soon`);
+        }
+
+        async function loadCompleted() {
+            const container = document.getElementById('completedList');
+            container.innerHTML = '<div class="spinner"></div>';
+            
+            try {
+                const response = await fetch(`${API_URL}?action=jobs&status=completed`);
+                const data = await response.json();
+                
+                if (data.ok && data.jobs && data.jobs.length > 0) {
+                    container.innerHTML = `
+                        <div style="display: flex; flex-direction: column; gap: var(--spacing-md);">
+                            ${data.jobs.map(job => `
+                                <div style="padding: var(--spacing-md); border: 1px solid var(--color-border); border-radius: var(--radius-md);">
+                                    <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: var(--spacing-sm);">
+                                        <div>
+                                            <div style="font-weight: 600; font-size: 16px; margin-bottom: var(--spacing-xs);">${job.title || 'Completed Job'}</div>
+                                            <div style="font-size: 14px; color: var(--color-text-light);">Completed: ${job.completedDate || 'Date TBD'}</div>
+                                            ${job.pay ? `<div style="font-size: 14px; color: var(--color-success); font-weight: 600; margin-top: var(--spacing-xs);">$${job.pay}</div>` : ''}
+                                        </div>
+                                        ${job.receiptUrl ? `<button class="btn" onclick="window.open('${job.receiptUrl}', '_blank')" style="background: var(--color-bg-secondary);">📄 Receipt</button>` : ''}
+                                    </div>
+                                    ${job.notes ? `<div style="font-size: 14px; color: var(--color-text-light); margin-top: var(--spacing-sm);">${job.notes}</div>` : ''}
+                                </div>
+                            `).join('')}
+                        </div>
+                    `;
+                } else {
+                    container.innerHTML = '<div class="empty-state"><p>No completed jobs</p></div>';
+                }
+            } catch (error) {
+                const errorMsg = error.message || 'Unknown error';
+                container.innerHTML = `
+                    <div class="empty-state error">
+                        <p style="font-weight: 600; margin-bottom: 8px;">⚠ Unable to load completed jobs</p>
+                        <p style="font-size: 13px; opacity: 0.8;">${errorMsg.includes('fetch') ? 'Endpoint not configured' : errorMsg}</p>
+                        <p style="font-size: 12px; margin-top: 8px; opacity: 0.6;">Check backend API configuration</p>
+                    </div>
+                `;
+            }
+        }
+
+        async function loadAnnouncements() {
+            const container = document.getElementById('announcementsList');
+            container.innerHTML = '<div class="spinner"></div>';
+            
+            try {
+                const response = await fetch(`${API_URL}?action=announcements`);
+                const data = await response.json();
+                
+                if (data.ok && data.announcements && data.announcements.length > 0) {
+                    container.innerHTML = `
+                        <div style="display: flex; flex-direction: column; gap: var(--spacing-md);">
+                            ${data.announcements.map(ann => `
+                                <div style="padding: var(--spacing-md); border: 1px solid var(--color-border); border-radius: var(--radius-md); cursor: pointer; ${ann.read ? '' : 'background: rgba(10, 42, 90, 0.03);'}" onclick="viewAnnouncement('${ann.id}')">
+                                    <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: var(--spacing-xs);">
+                                        <div style="font-weight: 600; font-size: 16px;">${ann.title || 'Announcement'}</div>
+                                        ${ann.read ? '' : '<span style="background: var(--color-primary); color: white; padding: 2px 8px; border-radius: 12px; font-size: 11px;">New</span>'}
+                                    </div>
+                                    <div style="font-size: 14px; color: var(--color-text-light); margin-bottom: var(--spacing-xs);">${ann.date || 'Date TBD'}</div>
+                                    <div style="font-size: 14px; color: var(--color-text);">${(ann.preview || ann.content || '').substring(0, 100)}${(ann.preview || ann.content || '').length > 100 ? '...' : ''}</div>
+                                </div>
+                            `).join('')}
+                        </div>
+                    `;
+                } else {
+                    container.innerHTML = '<div class="empty-state"><p>No announcements</p></div>';
+                }
+            } catch (error) {
+                const errorMsg = error.message || 'Unknown error';
+                container.innerHTML = `
+                    <div class="empty-state error">
+                        <p style="font-weight: 600; margin-bottom: 8px;">⚠ Unable to load announcements</p>
+                        <p style="font-size: 13px; opacity: 0.8;">${errorMsg.includes('fetch') ? 'Endpoint not configured' : errorMsg}</p>
+                        <p style="font-size: 12px; margin-top: 8px; opacity: 0.6;">Check backend API configuration</p>
+                    </div>
+                `;
+            }
+        }
+
+        async function viewAnnouncement(id) {
+            try {
+                const response = await fetch(`${API_URL}?action=announcement&id=${id}`);
+                const data = await response.json();
+                
+                if (data.ok && data.announcement) {
+                    // Show modal with full announcement
+                    const modal = document.createElement('div');
+                    modal.style.cssText = 'position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 2000; display: flex; align-items: center; justify-content: center; padding: var(--spacing-md);';
+                    modal.innerHTML = `
+                        <div style="background: white; border-radius: var(--radius-lg); padding: var(--spacing-lg); max-width: 600px; width: 100%; max-height: 80vh; overflow-y: auto;">
+                            <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: var(--spacing-md);">
+                                <h2 style="margin: 0; font-size: 20px; font-weight: 600;">${data.announcement.title}</h2>
+                                <button onclick="this.closest('div[style*=\"position: fixed\"]').remove()" style="width: 32px; height: 32px; border: none; background: transparent; cursor: pointer; font-size: 24px;">×</button>
+                            </div>
+                            <div style="font-size: 14px; color: var(--color-text-light); margin-bottom: var(--spacing-md);">${data.announcement.date}</div>
+                            <div style="font-size: 15px; line-height: 1.6; color: var(--color-text);">${data.announcement.content || data.announcement.preview || ''}</div>
+                            <div style="margin-top: var(--spacing-lg);">
+                                <button class="btn btn-primary" onclick="markAnnouncementRead('${id}'); this.closest('div[style*=\"position: fixed\"]').remove(); loadAnnouncements();">Mark as Read</button>
+                            </div>
+                        </div>
+                    `;
+                    document.body.appendChild(modal);
+                }
+            } catch (error) {
+                alert(`Error loading announcement: ${error.message}`);
+            }
+        }
+
+        async function markAnnouncementRead(id) {
+            try {
+                await fetch(`${API_URL}?action=markAnnouncementRead`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ id })
+                });
+            } catch (error) {
+                console.error('Error marking announcement as read:', error);
+            }
+        }
+
+        async function loadAccount() {
+            const container = document.getElementById('accountProfile');
+            container.innerHTML = '<div class="spinner"></div>';
+            
+            try {
+                const response = await fetch(`${API_URL}?action=employeeProfile`);
+                const data = await response.json();
+                
+                if (data.ok && data.profile) {
+                    const profile = data.profile;
+                    container.innerHTML = `
+                        <div style="display: flex; flex-direction: column; gap: var(--spacing-lg);">
+                            <div>
+                                <div style="font-weight: 600; margin-bottom: var(--spacing-sm);">Name</div>
+                                <div style="color: var(--color-text-light);">${profile.name || 'N/A'}</div>
+                            </div>
+                            <div>
+                                <div style="font-weight: 600; margin-bottom: var(--spacing-sm);">Email</div>
+                                <div style="color: var(--color-text-light);">${profile.email || 'N/A'}</div>
+                            </div>
+                            <div>
+                                <div style="font-weight: 600; margin-bottom: var(--spacing-sm);">Phone</div>
+                                <div style="color: var(--color-text-light);">${profile.phone || 'N/A'}</div>
+                            </div>
+                            <div>
+                                <div style="font-weight: 600; margin-bottom: var(--spacing-sm);">Address</div>
+                                <div style="color: var(--color-text-light);">${profile.address || 'N/A'}</div>
+                            </div>
+                            ${profile.w9Url ? `
+                                <div>
+                                    <div style="font-weight: 600; margin-bottom: var(--spacing-sm);">W-9 Form</div>
+                                    <button class="btn" onclick="window.open('${profile.w9Url}', '_blank')" style="background: var(--color-bg-secondary);">📄 View W-9</button>
+                                </div>
+                            ` : ''}
+                            <div>
+                                <div style="font-weight: 600; margin-bottom: var(--spacing-sm);">Service Availability</div>
+                                <div style="color: var(--color-text-light);">${profile.availability || 'Not set'}</div>
+                            </div>
+                            <div>
+                                <button class="btn btn-primary" onclick="editProfile()">Edit Profile</button>
+                            </div>
+                        </div>
+                    `;
+                } else {
+                    container.innerHTML = '<div class="empty-state"><p>Profile not found</p><p style="font-size: 12px; margin-top: var(--spacing-sm); color: var(--color-text-light);">Profile endpoint not yet configured</p></div>';
+                }
+            } catch (error) {
+                const errorMsg = error.message || 'Unknown error';
+                container.innerHTML = `
+                    <div class="empty-state error">
+                        <p style="font-weight: 600; margin-bottom: 8px;">⚠ Unable to load profile</p>
+                        <p style="font-size: 13px; opacity: 0.8;">${errorMsg.includes('fetch') ? 'Endpoint not configured' : errorMsg}</p>
+                        <p style="font-size: 12px; margin-top: 8px; opacity: 0.6;">Check backend API configuration</p>
+                    </div>
+                `;
+            }
+        }
+
+        function editProfile() {
+            alert('Edit profile - Coming soon');
+        }
+
+        // System Check
+        async function runSystemCheck(event) {
+            const secretKey = document.getElementById('adminSecretKey').value;
+            if (secretKey !== ADMIN_SECRET_KEY) {
+                alert('Invalid secret key');
+                return;
+            }
+
+            const btn = event.target;
+            const originalText = btn.textContent;
+            btn.disabled = true;
+            btn.textContent = 'Running...';
+
+            const resultsEl = document.getElementById('systemCheckResults');
+            const logEl = document.getElementById('systemCheckLog');
+            
+            resultsEl.style.display = 'block';
+            logEl.textContent = 'Running system check...\n\n';
+            logEl.style.color = 'var(--color-text)';
+
+            const timestamp = new Date().toISOString();
+            let logOutput = `[${timestamp}] System Check Started\n`;
+            logOutput += `API URL: ${API_URL}\n`;
+            logOutput += `Secret Key: ${secretKey.substring(0, 4)}...\n\n`;
+
+            try {
+                logOutput += `[${new Date().toISOString()}] Calling testNotifications endpoint...\n`;
+                
+                const response = await fetch(`${API_URL}?action=testNotifications`, {
+                    method: 'POST',
+                    headers: { 
+                        'Content-Type': 'application/json',
+                        'X-Admin-Key': secretKey
+                    },
+                    body: JSON.stringify({ 
+                        test: true,
+                        key: secretKey,
+                        timestamp: timestamp
+                    })
+                });
+
+                const responseTime = Date.now();
+                logOutput += `[${new Date().toISOString()}] Response received (${response.status} ${response.statusText})\n\n`;
+
+                if (!response.ok) {
+                    const errorText = await response.text();
+                    logOutput += `❌ HTTP Error: ${response.status} ${response.statusText}\n`;
+                    logOutput += `Response: ${errorText}\n`;
+                    logEl.textContent = logOutput;
+                    logEl.style.color = 'var(--color-danger)';
+                    btn.disabled = false;
+                    btn.textContent = originalText;
+                    return;
+                }
+
+                const data = await response.json();
+                logOutput += `Response Data:\n`;
+                logOutput += JSON.stringify(data, null, 2);
+                logOutput += `\n\n`;
+
+                if (data.ok) {
+                    logOutput += `✅ System check completed successfully\n`;
+                    if (data.notifications) {
+                        logOutput += `\nNotifications Tested:\n`;
+                        data.notifications.forEach((notif, idx) => {
+                            logOutput += `  ${idx + 1}. ${notif.type || 'Unknown'}: ${notif.success ? '✅ Success' : '❌ Failed'}\n`;
+                            if (notif.error) logOutput += `     Error: ${notif.error}\n`;
+                            if (notif.timestamp) logOutput += `     Time: ${notif.timestamp}\n`;
+                        });
+                    }
+                    logEl.style.color = 'var(--color-success)';
+                } else {
+                    logOutput += `❌ System check failed: ${data.error || 'Unknown error'}\n`;
+                    logEl.style.color = 'var(--color-danger)';
+                }
+            } catch (error) {
+                logOutput += `\n❌ Network/Request Error:\n`;
+                logOutput += `   Type: ${error.name}\n`;
+                logOutput += `   Message: ${error.message}\n`;
+                logOutput += `   Stack: ${error.stack || 'N/A'}\n`;
+                logEl.style.color = 'var(--color-danger)';
+            }
+
+            logOutput += `\n[${new Date().toISOString()}] System Check Completed\n`;
+            logEl.textContent = logOutput;
+            
+            // Restore button
+            btn.disabled = false;
+            btn.textContent = originalText;
+        }
+
+        function copySystemCheckLog() {
+            const log = document.getElementById('systemCheckLog').textContent;
+            navigator.clipboard.writeText(log).then(() => {
+                alert('Debug log copied to clipboard');
+            });
+        }
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+            loadPageData('dashboard');
+        });
+    </script>
+</body>
+</html>
+

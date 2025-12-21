@@ -29,7 +29,16 @@ async function test() {
   console.log('📋 TEST 1: Routing Proof (GET)\n');
   try {
     const response = await fetch(BACKEND_URL);
-    const data = await response.json();
+    const responseText = await response.text();
+    let data;
+    try {
+      data = JSON.parse(responseText);
+    } catch (e) {
+      console.log('⚠️  Response is not JSON. Status:', response.status);
+      console.log('   Response preview:', responseText.substring(0, 200));
+      console.log('   Full URL:', BACKEND_URL);
+      data = { ok: false, error: 'Not JSON', raw: responseText.substring(0, 200) };
+    }
     
     if (response.status === 200 && data.ok && data.route === '/api/track') {
       console.log('✅ PASS: Route exists and responds correctly');

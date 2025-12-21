@@ -133,7 +133,8 @@ const HEADERS = {
     'Error_Log',
     'Manual_Decision',
     'Decision_Date',
-    'Decision_By'
+    'Decision_By',
+    'Decision_Notes'
   ],
   'Training_Resources': [
     'Resource_ID',
@@ -674,7 +675,54 @@ function processScreeningSubmission_(formData, rawPayload) {
       stage: 'SCREENED'
     });
     
-    // === STEP 4: Success ===
+    // === STEP 4: Sync to Supabase Database ===
+    try {
+      logDebug_('INFO', 'processScreening_SUPABASE', '🔄 Syncing candidate to Supabase database');
+      const candidateData = {
+        Candidate_ID: candidateId,
+        First_Name: formData.firstName,
+        Last_Name: formData.lastName,
+        Phone: normalizedPhone || null,
+        Email: normalizedEmail || null,
+        Source: 'Indeed',
+        Current_Stage: 'SCREENED',
+        Screening_Date: timestamp,
+        Interview_Date: null,
+        Notes_Concerns: formData.notesConcerns || null,
+        Tools_Requirements_Met: formData.toolsRequirements === 'Yes' || formData.toolsRequirements === true,
+        Experience_Level: formData.experienceLevel || null,
+        Commute_OK: formData.commuteOK === 'Yes' || formData.commuteOK === true,
+        Weekday_Daytime_Available: formData.weekdayAvailable === 'Yes' || formData.weekdayAvailable === true,
+        Evening_Saturday_Available: formData.eveningSaturdayAvailable === 'Yes' || formData.eveningSaturdayAvailable === true,
+        Screening_Outcome: formData.outcome || null,
+        Interview_Outcome: null,
+        Interview_Notes: null,
+        Technical_Assessment: null,
+        Next_Action: null,
+        Next_Action_Date: null,
+        Owner: CONFIG.VA_NAME || null,
+        Created_At: timestamp,
+        Updated_At: timestamp
+      };
+      
+      const supabaseResult = insertToSupabase_('Candidate_Master', candidateData);
+      if (supabaseResult.ok) {
+        logDebug_('SUCCESS', 'processScreening_SUPABASE', '✅ Candidate synced to Supabase database');
+      } else {
+        logDebug_('WARN', 'processScreening_SUPABASE', '⚠️ Failed to sync to Supabase (non-blocking)', {
+          error: supabaseResult.error,
+          status: supabaseResult.status
+        });
+        // Don't throw - sheet write succeeded, database sync failure is logged but doesn't block
+      }
+    } catch (supabaseError) {
+      logDebug_('WARN', 'processScreening_SUPABASE_ERROR', '⚠️ Supabase sync error (non-blocking)', {
+        error: supabaseError.toString()
+      });
+      // Don't throw - sheet write succeeded, continue
+    }
+    
+    // === STEP 5: Success ===
     logDebug_('SUCCESS', 'processScreening_COMPLETE', '✅ Screening submission complete', {
       candidateId: candidateId,
       firstName: formData.firstName,
@@ -884,11 +932,86 @@ function processInterviewSubmission_(formData, rawPayload) {
         newStage: 'INTERVIEWED',
         rowIndex: candidateRowIndex
       });
+      
+      // === STEP 3.5: Sync Interview Update to Supabase Database ===
+      try {
+        logDebug_('INFO', 'processInterview_SUPABASE_UPDATE', '🔄 Syncing interview update to Supabase database');
+        const updateData = {
+          Current_Stage: 'INTERVIEWED',
+          Interview_Date: timestamp,
+          Interview_Outcome: 'PENDING',
+          Interview_Notes: consolidateInterviewNotes_(formData),
+          Technical_Assessment: extractTechnicalAssessment_(formData),
+          Updated_At: timestamp
+        };
+        
+        const supabaseResult = updateSupabase_('Candidate_Master', 'Candidate_ID', candidateId, updateData);
+        if (supabaseResult.ok) {
+          logDebug_('SUCCESS', 'processInterview_SUPABASE_UPDATE', '✅ Interview update synced to Supabase');
+        } else {
+          logDebug_('WARN', 'processInterview_SUPABASE_UPDATE', '⚠️ Failed to sync interview update (non-blocking)', {
+            error: supabaseResult.error,
+            status: supabaseResult.status
+          });
+        }
+      } catch (supabaseError) {
+        logDebug_('WARN', 'processInterview_SUPABASE_UPDATE_ERROR', '⚠️ Supabase update sync error (non-blocking)', {
+          error: supabaseError.toString()
+        });
+        // Don't throw - sheet update succeeded, continue
+      }
     } else {
-      logDebug_('INFO', 'processInterview_NEW_SKIP_UPDATE', 'ℹ️ New candidate already has interview data from creation', {
+      // New candidate - create in database with interview data
+      logDebug_('INFO', 'processInterview_NEW_CREATE', 'ℹ️ Creating new candidate in database with interview data', {
         candidateId: candidateId,
         rowIndex: candidateRowIndex
       });
+      
+      // === STEP 3.5: Sync New Candidate to Supabase Database ===
+      try {
+        logDebug_('INFO', 'processInterview_SUPABASE_CREATE', '🔄 Syncing new candidate to Supabase database');
+        const candidateData = {
+          Candidate_ID: candidateId,
+          First_Name: formData.firstName,
+          Last_Name: formData.lastName,
+          Phone: normalizedPhone || null,
+          Email: normalizedEmail || null,
+          Source: 'Indeed',
+          Current_Stage: 'INTERVIEWED',
+          Screening_Date: null,
+          Interview_Date: timestamp,
+          Notes_Concerns: null,
+          Tools_Requirements_Met: null,
+          Experience_Level: null,
+          Commute_OK: null,
+          Weekday_Daytime_Available: null,
+          Evening_Saturday_Available: null,
+          Screening_Outcome: null,
+          Interview_Outcome: 'PENDING',
+          Interview_Notes: consolidateInterviewNotes_(formData),
+          Technical_Assessment: extractTechnicalAssessment_(formData),
+          Next_Action: null,
+          Next_Action_Date: null,
+          Owner: CONFIG.VA_NAME || null,
+          Created_At: timestamp,
+          Updated_At: timestamp
+        };
+        
+        const supabaseResult = insertToSupabase_('Candidate_Master', candidateData);
+        if (supabaseResult.ok) {
+          logDebug_('SUCCESS', 'processInterview_SUPABASE_CREATE', '✅ New candidate synced to Supabase database');
+        } else {
+          logDebug_('WARN', 'processInterview_SUPABASE_CREATE', '⚠️ Failed to sync new candidate (non-blocking)', {
+            error: supabaseResult.error,
+            status: supabaseResult.status
+          });
+        }
+      } catch (supabaseError) {
+        logDebug_('WARN', 'processInterview_SUPABASE_CREATE_ERROR', '⚠️ Supabase create sync error (non-blocking)', {
+          error: supabaseError.toString()
+        });
+        // Don't throw - sheet write succeeded, continue
+      }
     }
     
     // === STEP 4: Success ===
@@ -6370,6 +6493,47 @@ function insertToSupabase_(tableName, data) {
   } else {
     const errorText = response.getContentText();
     Logger.log(`❌ Supabase error (${statusCode}): ${errorText}`);
+    return { ok: false, status: statusCode, error: errorText };
+  }
+}
+
+/**
+ * Update data in Supabase table
+ * @param {string} tableName - The Supabase table name
+ * @param {string} idColumn - The ID column name (e.g., 'Candidate_ID')
+ * @param {string} idValue - The ID value to match
+ * @param {object} updateData - Data to update
+ * @returns {object} Response from Supabase
+ */
+function updateSupabase_(tableName, idColumn, idValue, updateData) {
+  const creds = getSupabaseCredentials_();
+  
+  if (!creds.url || !creds.serviceKey) {
+    throw new Error('Supabase credentials not configured. Run SETUP_Supabase_Credentials() first.');
+  }
+  
+  const url = `${creds.url}/rest/v1/${tableName}?${idColumn}=eq.${idValue}`;
+  
+  const options = {
+    method: 'patch',
+    headers: {
+      'apikey': creds.serviceKey,
+      'Authorization': `Bearer ${creds.serviceKey}`,
+      'Content-Type': 'application/json',
+      'Prefer': 'return=minimal'
+    },
+    payload: JSON.stringify(updateData),
+    muteHttpExceptions: true
+  };
+  
+  const response = UrlFetchApp.fetch(url, options);
+  const statusCode = response.getResponseCode();
+  
+  if (statusCode >= 200 && statusCode < 300) {
+    return { ok: true, status: statusCode };
+  } else {
+    const errorText = response.getContentText();
+    Logger.log(`❌ Supabase update error (${statusCode}): ${errorText}`);
     return { ok: false, status: statusCode, error: errorText };
   }
 }

@@ -300,3 +300,30 @@ model CalendarIntegration {
 
   @@map("Calendar_Integrations")
 }
+
+model Deliverable {
+  id                        String    @id @default(uuid()) @map("Deliverable_ID")
+  title                     String    @map("Title")
+  description               String    @map("Description")
+  fileLink                  String?   @map("File_Link")
+  submittedBy               String    @map("Submitted_By") // VA/employee name
+  status                    String    @default("PENDING") @map("Status") // PENDING, APPROVED, REJECTED, PUBLISHED
+  reviewedBy                String?   @map("Reviewed_By")
+  reviewNotes               String?   @map("Review_Notes")
+  reviewedAt                 DateTime? @map("Reviewed_At")
+  publishedAt               DateTime? @map("Published_At")
+  
+  // AI Analysis
+  aiQualityScore            Int?      @map("AI_Quality_Score") // 0-100 assessment
+  aiStrengths               String?   @map("AI_Strengths") // JSON array of strengths
+  aiImprovements            String?   @map("AI_Improvements") // JSON array of suggested improvements
+  aiSummary                 String?   @map("AI_Summary") // Brief AI summary
+  aiAnalysisRaw             String?   @map("AI_Analysis_Raw") // Full AI analysis response
+  
+  createdAt                 DateTime  @default(now()) @map("Created_At")
+  updatedAt                 DateTime  @updatedAt @map("Updated_At")
+
+  @@map("Deliverables")
+  @@index([status])
+  @@index([submittedBy])
+}

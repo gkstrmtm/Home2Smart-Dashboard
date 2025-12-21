@@ -42,8 +42,14 @@ export async function GET(request: Request) {
         break;
 
       case 'hours':
-        // Simple fetch for now, can add date filtering
+        // Support vaName filtering
+        const hoursVaName = searchParams.get('vaName');
+        const hoursWhere = hoursVaName && hoursVaName !== 'DEMO' 
+          ? { loggedBy: hoursVaName }
+          : {};
+        
         result = await prisma.vaHoursLog.findMany({
+          where: hoursWhere,
           orderBy: { date: 'desc' },
           take: 50
         });
@@ -144,11 +150,15 @@ export async function POST(request: Request) {
 
     switch (action) {
       case 'logHours':
-        // body: { date, hours, tasks }
+        // body: { date, hours, tasks, vaName, analysisPrompt }
         // AI Analysis
+        const systemPrompt = body.analysisPrompt 
+          ? "You are a Revenue Operations Director. " + body.analysisPrompt
+          : "You are a Revenue Operations Director. Analyze this work log.";
+        
         const analysis = await openai.chat.completions.create({
           messages: [
-            { role: "system", content: "You are a Revenue Operations Director. Analyze this work log." },
+            { role: "system", content: systemPrompt },
             { role: "user", content: body.tasks }
           ],
           model: "gpt-4",
@@ -156,12 +166,15 @@ export async function POST(request: Request) {
         
         const aiSummary = analysis.choices[0].message.content;
 
+        // Use vaName from body, fallback to 'ROSEL' if not provided
+        const loggedBy = body.vaName || 'ROSEL';
+
         result = await prisma.vaHoursLog.create({
           data: {
             date: new Date(body.date),
             hours: parseFloat(body.hours),
             tasks: body.tasks,
-            loggedBy: 'ROSEL', // Default for now
+            loggedBy: loggedBy,
             aiSummary: aiSummary
           }
         });
