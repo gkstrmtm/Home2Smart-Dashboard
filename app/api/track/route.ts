@@ -38,427 +38,354 @@ export async function GET(request: Request) {
   });
 }
 
-// Legacy handler (kept for backward compatibility)
-export async function GET_LEGACY(request: Request) {
-  const { searchParams } = new URL(request.url);
-  const fn = searchParams.get('fn');
-
-  if (!fn) {
-    return GET(request);
+// Helper: Normalize email/phone for identity linking
+function normalizeIdentity(type: 'email' | 'phone', value: string | null | undefined): string | null {
+  if (!value) return null;
+  if (type === 'email') {
+    return value.toLowerCase().trim();
+  } else if (type === 'phone') {
+    // Remove all non-digit characters
+    return value.replace(/\D/g, '');
   }
+  return null;
+}
 
-  try {
-    let result;
-
-    switch (fn) {
-      case 'stats':
-        // Get overall stats (sessions, events, etc.)
-        const { data: events } = await getSupabase()
-          .from('Meta_Pixel_Events')
-          .select('Event_ID, Event_Time, Session_ID, User_ID');
-        
-        const uniqueSessions = new Set(events?.map(e => e.Session_ID).filter(Boolean) || []).size;
-        const uniqueUsers = new Set(events?.map(e => e.User_ID).filter(Boolean) || []).size;
-        const totalEvents = events?.length || 0;
-        
-        result = {
-          unique_sessions: uniqueSessions,
-          unique_users: uniqueUsers,
-          total_events: totalEvents
-        };
-        break;
-
-      case 'revenue':
-        // Get revenue stats
-        const { data: transactions } = await getSupabase()
-          .from('Revenue_Transactions')
-          .select('Amount, Transaction_Date');
-        
-        const totalRevenue = transactions?.reduce((sum, t) => sum + (parseFloat(t.Amount) || 0), 0) || 0;
-        const transactionCount = transactions?.length || 0;
-        const avgTransaction = transactionCount > 0 ? totalRevenue / transactionCount : 0;
-        
-        // Last 30 days revenue
-        const thirtyDaysAgo = new Date();
-        thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-        const recentTransactions = transactions?.filter(t => 
-          new Date(t.Transaction_Date) >= thirtyDaysAgo
-        ) || [];
-        const revenueLast30Days = recentTransactions.reduce((sum, t) => sum + (parseFloat(t.Amount) || 0), 0);
-        
-        result = {
-          total_revenue: totalRevenue,
-          transaction_count: transactionCount,
-          avg_transaction: avgTransaction,
-          revenue_last_30_days: revenueLast30Days
-        };
-        break;
-
-      case 'cohorts':
-        // Get cohort data
-        const { data: cohorts } = await getSupabase()
-          .from('User_Cohorts')
-          .select('*')
-          .order('Cohort_Date', { ascending: false })
-          .limit(100);
-        
-        result = cohorts || [];
-        break;
-
-      case 'meta_pixel_events':
-        // Get Meta Pixel events summary
-        const { data: pixelEvents } = await getSupabase()
-          .from('Meta_Pixel_Events')
-          .select('*')
-          .order('Event_Time', { ascending: false })
-          .limit(1000);
-        
-        const eventTypes: Record<string, any> = {};
-        let totalValue = 0;
-        const uniqueSessionsSet = new Set<string>();
-        const uniqueUsersSet = new Set<string>();
-        
-        pixelEvents?.forEach(event => {
-          // Count by event type
-          if (!eventTypes[event.Event_Type]) {
-            eventTypes[event.Event_Type] = { count: 0, value: 0 };
-          }
-          eventTypes[event.Event_Type].count++;
-          if (event.Value) {
-            eventTypes[event.Event_Type].value += parseFloat(event.Value) || 0;
-            totalValue += parseFloat(event.Value) || 0;
-          }
-          
-          if (event.Session_ID) uniqueSessionsSet.add(event.Session_ID);
-          if (event.User_ID) uniqueUsersSet.add(event.User_ID);
-        });
-        
-        result = {
-          summary: {
-            total_events: pixelEvents?.length || 0,
-            unique_sessions: uniqueSessionsSet.size,
-            unique_users: uniqueUsersSet.size,
-            total_value: totalValue,
-            by_event_type: eventTypes
-          },
-          events: pixelEvents || []
-        };
-        break;
-
-      case 'funnel':
-        // Get funnel data
-        const { data: funnelStages } = await getSupabase()
-          .from('Funnel_Stages')
-          .select('*');
-        
-        const stageDistribution: Record<string, number> = {
-          visitor: 0,
-          browser: 0,
-          engaged: 0,
-          lead: 0,
-          customer: 0
-        };
-        
-        const uniqueUsersByStage: Record<string, Set<string>> = {
-          visitor: new Set(),
-          browser: new Set(),
-          engaged: new Set(),
-          lead: new Set(),
-          customer: new Set()
-        };
-        
-        funnelStages?.forEach(stage => {
-          const stageName = stage.Stage_Name?.toLowerCase();
-          if (stageName && stageDistribution.hasOwnProperty(stageName)) {
-            stageDistribution[stageName]++;
-            if (stage.User_ID) {
-              uniqueUsersByStage[stageName].add(stage.User_ID);
-            }
-          }
-        });
-        
-        const visitorCount = uniqueUsersByStage.visitor.size || stageDistribution.visitor;
-        const browserCount = uniqueUsersByStage.browser.size || stageDistribution.browser;
-        const engagedCount = uniqueUsersByStage.engaged.size || stageDistribution.engaged;
-        const leadCount = uniqueUsersByStage.lead.size || stageDistribution.lead;
-        const customerCount = uniqueUsersByStage.customer.size || stageDistribution.customer;
-        
-        result = {
-          stage_distribution: {
-            visitor: visitorCount,
-            browser: browserCount,
-            engaged: engagedCount,
-            lead: leadCount,
-            customer: customerCount
-          },
-          totals: {
-            leads: leadCount,
-            customers: customerCount
-          },
-          conversion_rates: {
-            visitor_to_browser: visitorCount > 0 ? `${((browserCount / visitorCount) * 100).toFixed(1)}%` : '0%',
-            browser_to_engaged: browserCount > 0 ? `${((engagedCount / browserCount) * 100).toFixed(1)}%` : '0%',
-            engaged_to_lead: engagedCount > 0 ? `${((leadCount / engagedCount) * 100).toFixed(1)}%` : '0%',
-            lead_to_customer: leadCount > 0 ? `${((customerCount / leadCount) * 100).toFixed(1)}%` : '0%'
-          }
-        };
-        break;
-
-      case 'users':
-        // Get user data
-        const limit = parseInt(searchParams.get('limit') || '10');
-        const { data: userCohorts } = await getSupabase()
-          .from('User_Cohorts')
-          .select('*')
-          .order('Cohort_Date', { ascending: false })
-          .limit(limit);
-        
-        result = userCohorts || [];
-        break;
-
-      case 'ai_report':
-        // Generate AI report from tracking data
-        if (!openai) {
-          result = { status: 'error', message: 'OpenAI not configured' };
-          break;
-        }
-        
-        // Get all relevant data
-        const [statsData, revenueData, funnelData, pixelData] = await Promise.all([
-          getSupabase().from('Meta_Pixel_Events').select('*').limit(100),
-          getSupabase().from('Revenue_Transactions').select('*').order('Transaction_Date', { ascending: false }).limit(50),
-          getSupabase().from('Funnel_Stages').select('*'),
-          getSupabase().from('Meta_Pixel_Events').select('*').order('Event_Time', { ascending: false }).limit(200)
-        ]);
-        
-        const reportPrompt = `Analyze this marketing funnel data and provide insights:
-
-Stats: ${JSON.stringify({
-          total_events: statsData.data?.length || 0,
-          unique_sessions: new Set(statsData.data?.map(e => e.Session_ID).filter(Boolean) || []).size
-        })}
-
-Revenue: ${JSON.stringify({
-          total: revenueData.data?.reduce((sum, t) => sum + (parseFloat(t.Amount) || 0), 0) || 0,
-          transactions: revenueData.data?.length || 0
-        })}
-
-Funnel: ${JSON.stringify({
-          stages: funnelData.data?.length || 0
-        })}
-
-Provide a comprehensive marketing analysis with actionable insights. Format as HTML.`;
-        
-        const completion = await openai.chat.completions.create({
-          messages: [
-            { role: "system", content: "You are a marketing analytics expert. Provide detailed, actionable insights in HTML format." },
-            { role: "user", content: reportPrompt }
-          ],
-          model: "gpt-4o",
-        });
-        
-        result = {
-          status: 'success',
-          report: completion.choices[0].message.content || 'No report generated',
-          timestamp: new Date().toISOString()
-        };
-        break;
-
-      case 'tracking_health':
-        // Get tracking system health
-        const { data: healthChecks } = await getSupabase()
-          .from('Tracking_Health')
-          .select('*')
-          .order('Check_Date', { ascending: false })
-          .limit(1);
-        
-        const { data: recentEvents } = await getSupabase()
-          .from('Meta_Pixel_Events')
-          .select('Event_Time')
-          .order('Event_Time', { ascending: false })
-          .limit(1);
-        
-        const lastEventTime = recentEvents?.[0]?.Event_Time;
-        const hoursSinceLastEvent = lastEventTime 
-          ? (Date.now() - new Date(lastEventTime).getTime()) / (1000 * 60 * 60)
-          : null;
-        
-        const healthStatus = hoursSinceLastEvent === null 
-          ? 'no_data'
-          : hoursSinceLastEvent < 1 
-          ? 'healthy'
-          : hoursSinceLastEvent < 24 
-          ? 'degraded'
-          : 'down';
-        
-        result = {
-          status: healthStatus,
-          last_event_time: lastEventTime,
-          hours_since_last_event: hoursSinceLastEvent,
-          meta_pixel_status: healthStatus,
-          latest_check: healthChecks?.[0] || null
-        };
-        break;
-
-      default:
-        result = { error: 'Unknown function' };
-    }
-
-    return NextResponse.json(result, { headers: corsHeaders() });
-
-  } catch (error: any) {
-    console.error('API Error:', error);
-    return NextResponse.json({ ok: false, error: error.message }, { status: 500, headers: corsHeaders() });
+// Helper: Generate or validate UUID
+function ensureUUID(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  if (uuidRegex.test(value)) {
+    return value;
   }
+  return null;
 }
 
 export async function POST(request: Request) {
-  const body = await request.json();
-  const { searchParams } = new URL(request.url);
-  const fn = searchParams.get('fn');
+  // PART 3: Deterministic backend contract
+  const requestId = crypto.randomUUID();
+  const startTime = Date.now();
+  
+  // PART 5: Observability - log request start
+  console.log('[TRACK_POST_START]', {
+    request_id: requestId,
+    method: 'POST',
+    route: '/api/track',
+    timestamp: new Date().toISOString()
+  });
+
+  let body: any;
+  try {
+    body = await request.json();
+  } catch (error: any) {
+    console.error('[TRACK_POST_ERROR]', {
+      request_id: requestId,
+      error: 'Invalid JSON',
+      message: error.message
+    });
+    return NextResponse.json({
+      ok: false,
+      code: 'INVALID_JSON',
+      request_id: requestId,
+      message: 'Invalid JSON payload',
+      details: { error: error.message }
+    }, { status: 400, headers: corsHeaders() });
+  }
+
+  // PART 5: Log payload keys
+  console.log('[TRACK_POST_PAYLOAD]', {
+    request_id: requestId,
+    payload_keys: Object.keys(body),
+    has_visitor_id: !!body.visitor_id,
+    has_customer_email: !!body.customer_email,
+    has_customer_phone: !!body.customer_phone
+  });
 
   try {
-    // Handle POST requests for tracking (e.g., receiving tracking events)
-    if (fn === 'track_event' || !fn) {
-      // Try to use Database 1 first (h2s_tracking_events table)
-      const db1Client = getSupabaseDb1();
-      
-      // Extract visitor_id (frontend sends this, not user_id)
-      const visitorId = body.visitor_id || body.user_id || body.Visitor_ID || body.User_ID;
-      const sessionId = body.session_id || body.Session_ID;
-      const eventType = body.event_type || body.Event_Type || body.event_name || 'page_view';
-      const occurredAt = body.occurred_at || body.event_time || body.Event_Time || new Date().toISOString();
-      
-      // Build metadata object if provided
-      let metadata = null;
-      if (body.metadata) {
-        metadata = typeof body.metadata === 'string' ? body.metadata : JSON.stringify(body.metadata);
-      }
-      
-      if (db1Client) {
-        // Write to Database 1's h2s_tracking_events table
-        const eventId = crypto.randomUUID();
-        
-        // Prepare event data matching h2s_tracking_events schema
-        const eventData: any = {
-          event_id: eventId,
-          event_type: eventType.toLowerCase(), // Normalize to lowercase
-          event_name: eventType, // Keep original for compatibility
-          visitor_id: visitorId,
-          session_id: sessionId,
-          occurred_at: occurredAt,
-          page_url: body.page_url || body.Page_URL || null,
-          page_path: body.page_path || (body.page_url ? new URL(body.page_url).pathname : null) || null,
-          referrer: body.referrer || null,
-          user_agent: body.user_agent || body.User_Agent || null,
-          utm_source: body.utm_source || body.UTM_Source || null,
-          utm_medium: body.utm_medium || body.UTM_Medium || null,
-          utm_campaign: body.utm_campaign || body.UTM_Campaign || null,
-          utm_term: body.utm_term || body.UTM_Term || null,
-          utm_content: body.utm_content || body.UTM_Content || null,
-          element_id: body.element_id || body.Element_ID || null,
-          element_text: body.element_text || body.Element_Text || null,
-          metadata: metadata,
-          revenue_amount: body.revenue_amount || body.revenue || body.Value || null,
-          order_id: body.order_id || body.Order_ID || null,
-          customer_email: body.customer_email || body.Customer_Email || null,
-          customer_phone: body.customer_phone || body.Customer_Phone || null
-        };
-        
-        // CRITICAL: Create/upsert visitor record FIRST (foreign key constraint requires it)
-        if (visitorId) {
-          try {
-            await db1Client
-              .from('h2s_tracking_visitors')
-              .upsert({
-                visitor_id: visitorId,
-                first_seen_at: occurredAt,
-                last_seen_at: occurredAt,
-                first_utm_source: body.utm_source || body.UTM_Source || null,
-                first_utm_campaign: body.utm_campaign || body.UTM_Campaign || null,
-                last_utm_source: body.utm_source || body.UTM_Source || null,
-                last_utm_campaign: body.utm_campaign || body.UTM_Campaign || null,
-                last_referrer: body.referrer || null,
-                device_type: body.device_type || body.Device_Type || null
-              }, {
-                onConflict: 'visitor_id',
-                ignoreDuplicates: false
-              });
-          } catch (visitorError) {
-            // Log but don't fail - we'll try to insert event anyway
-            console.warn('Visitor upsert error (non-fatal):', visitorError);
-          }
+    // Get database client
+    const db1Client = getSupabaseDb1();
+    const mainClient = getSupabase();
+    const client = db1Client || mainClient;
+
+    if (!client) {
+      console.error('[TRACK_POST_ERROR]', {
+        request_id: requestId,
+        error: 'NO_DATABASE_CLIENT',
+        message: 'No database client available'
+      });
+      return NextResponse.json({
+        ok: false,
+        code: 'SUPABASE_ERROR',
+        request_id: requestId,
+        message: 'Database connection not available',
+        details: {}
+      }, { status: 500, headers: corsHeaders() });
+    }
+
+    // STEP 1: Ensure visitor_id exists (generate if not provided or invalid)
+    let visitorId = ensureUUID(body.visitor_id || body.user_id || body.Visitor_ID || body.User_ID);
+    
+    if (!visitorId) {
+      visitorId = crypto.randomUUID();
+      console.log('[TRACK_POST_VISITOR_GENERATED]', {
+        request_id: requestId,
+        visitor_id: visitorId,
+        reason: 'No valid visitor_id provided'
+      });
+    } else {
+      console.log('[TRACK_POST_VISITOR_VALID]', {
+        request_id: requestId,
+        visitor_id: visitorId.substring(0, 20) + '...'
+      });
+    }
+
+    // Extract event data
+    const eventName = body.event_name || body.event_type || body.Event_Type || 'page_view';
+    const eventTs = body.occurred_at || body.event_time || body.Event_Time || new Date().toISOString();
+    const sessionId = body.session_id || body.Session_ID || null;
+    
+    // Extract customer identity (for linking)
+    const customerEmail = normalizeIdentity('email', body.customer_email || body.Customer_Email);
+    const customerPhone = normalizeIdentity('phone', body.customer_phone || body.Customer_Phone);
+
+    // STEP 2: Upsert visitor row (last_seen_at)
+    const visitorData: any = {
+      visitor_id: visitorId,
+      last_seen_at: eventTs,
+      user_agent: body.user_agent || body.User_Agent || null,
+      last_utm_source: body.utm_source || body.UTM_Source || null,
+      last_utm_medium: body.utm_medium || body.UTM_Medium || null,
+      last_utm_campaign: body.utm_campaign || body.UTM_Campaign || null,
+      last_utm_term: body.utm_term || body.UTM_Term || null,
+      last_utm_content: body.utm_content || body.UTM_Content || null,
+      last_referrer: body.referrer || null,
+      device_type: body.device_type || body.Device_Type || null
+    };
+
+    // Set first_seen_at only if this is a new visitor
+    const { data: existingVisitor } = await client
+      .from('h2s_tracking_visitors')
+      .select('visitor_id, first_seen_at')
+      .eq('visitor_id', visitorId)
+      .maybeSingle();
+
+    if (!existingVisitor) {
+      visitorData.first_seen_at = eventTs;
+      visitorData.first_utm_source = body.utm_source || body.UTM_Source || null;
+      visitorData.first_utm_medium = body.utm_medium || body.UTM_Medium || null;
+      visitorData.first_utm_campaign = body.utm_campaign || body.UTM_Campaign || null;
+      visitorData.first_utm_term = body.utm_term || body.UTM_Term || null;
+      visitorData.first_utm_content = body.utm_content || body.UTM_Content || null;
+      visitorData.first_referrer = body.referrer || null;
+    }
+
+    const { error: visitorError } = await client
+      .from('h2s_tracking_visitors')
+      .upsert(visitorData, {
+        onConflict: 'visitor_id'
+      });
+
+    if (visitorError) {
+      console.error('[TRACK_POST_VISITOR_ERROR]', {
+        request_id: requestId,
+        visitor_id: visitorId.substring(0, 20) + '...',
+        error_code: visitorError.code,
+        error_message: visitorError.message,
+        error_details: visitorError.details,
+        error_hint: visitorError.hint
+      });
+      return NextResponse.json({
+        ok: false,
+        code: 'SUPABASE_ERROR',
+        request_id: requestId,
+        message: 'Failed to upsert visitor',
+        details: {
+          code: visitorError.code,
+          message: visitorError.message,
+          details: visitorError.details,
+          hint: visitorError.hint
         }
-        
-        // Remove null values to avoid database errors
-        Object.keys(eventData).forEach(key => {
-          if (eventData[key] === null || eventData[key] === undefined) {
-            delete eventData[key];
-          }
+      }, { status: 500, headers: corsHeaders() });
+    }
+
+    console.log('[TRACK_POST_VISITOR_SUCCESS]', {
+      request_id: requestId,
+      visitor_id: visitorId.substring(0, 20) + '...',
+      is_new: !existingVisitor
+    });
+
+    // STEP 3: Insert event row (INSERT ONLY, no upsert)
+    const eventId = crypto.randomUUID();
+    const eventData: any = {
+      id: eventId,
+      event_id: eventId,
+      visitor_id: visitorId,
+      event_name: eventName,
+      event_ts: eventTs,
+      session_id: sessionId,
+      page_url: body.page_url || body.Page_URL || null,
+      page_path: body.page_path || (body.page_url ? new URL(body.page_url).pathname : null) || null,
+      referrer: body.referrer || null,
+      user_agent: body.user_agent || body.User_Agent || null,
+      utm_source: body.utm_source || body.UTM_Source || null,
+      utm_medium: body.utm_medium || body.UTM_Medium || null,
+      utm_campaign: body.utm_campaign || body.UTM_Campaign || null,
+      utm_term: body.utm_term || body.UTM_Term || null,
+      utm_content: body.utm_content || body.UTM_Content || null,
+      revenue_amount: body.revenue_amount || body.revenue || body.Value || null,
+      order_id: ensureUUID(body.order_id || body.Order_ID) || null
+    };
+
+    // Build properties JSONB from metadata
+    const properties: any = {};
+    if (body.metadata) {
+      Object.assign(properties, typeof body.metadata === 'string' ? JSON.parse(body.metadata) : body.metadata);
+    }
+    if (body.element_id) properties.element_id = body.element_id;
+    if (body.element_text) properties.element_text = body.element_text;
+    if (Object.keys(properties).length > 0) {
+      eventData.properties = properties;
+    }
+
+    const { data: insertedEvent, error: eventError } = await client
+      .from('h2s_tracking_events')
+      .insert(eventData)
+      .select('id')
+      .single();
+
+    if (eventError) {
+      console.error('[TRACK_POST_EVENT_ERROR]', {
+        request_id: requestId,
+        visitor_id: visitorId.substring(0, 20) + '...',
+        error_code: eventError.code,
+        error_message: eventError.message,
+        error_details: eventError.details,
+        error_hint: eventError.hint
+      });
+      return NextResponse.json({
+        ok: false,
+        code: 'SUPABASE_ERROR',
+        request_id: requestId,
+        message: 'Failed to insert event',
+        details: {
+          code: eventError.code,
+          message: eventError.message,
+          details: eventError.details,
+          hint: eventError.hint
+        }
+      }, { status: 500, headers: corsHeaders() });
+    }
+
+    console.log('[TRACK_POST_EVENT_SUCCESS]', {
+      request_id: requestId,
+      event_id: eventId,
+      visitor_id: visitorId.substring(0, 20) + '...'
+    });
+
+    // STEP 4: Attempt identity linking (non-blocking)
+    let customerId: string | null = null;
+    const warnings: string[] = [];
+
+    if (customerEmail || customerPhone) {
+      try {
+        // Check if identity exists
+        const identityQueries = [];
+        if (customerEmail) {
+          identityQueries.push(
+            client.from('h2s_customer_identities')
+              .select('customer_id')
+              .eq('identity_type', 'email')
+              .eq('identity_value_normalized', customerEmail)
+              .maybeSingle()
+          );
+        }
+        if (customerPhone) {
+          identityQueries.push(
+            client.from('h2s_customer_identities')
+              .select('customer_id')
+              .eq('identity_type', 'phone')
+              .eq('identity_value_normalized', customerPhone)
+              .maybeSingle()
+          );
+        }
+
+        const identityResults = await Promise.all(identityQueries);
+        const foundIdentity = identityResults.find(r => r.data?.customer_id);
+
+        if (foundIdentity?.data?.customer_id) {
+          customerId = foundIdentity.data.customer_id;
+          
+          // Update event with customer_id
+          await client
+            .from('h2s_tracking_events')
+            .update({ customer_id: customerId })
+            .eq('id', eventId);
+
+          console.log('[TRACK_POST_IDENTITY_LINKED]', {
+            request_id: requestId,
+            customer_id: customerId,
+            identity_type: customerEmail ? 'email' : 'phone'
+          });
+        } else {
+          warnings.push('Identity linking attempted but no customer_id found');
+        }
+      } catch (identityError: any) {
+        warnings.push(`Identity linking failed: ${identityError.message}`);
+        console.warn('[TRACK_POST_IDENTITY_WARNING]', {
+          request_id: requestId,
+          warning: identityError.message
         });
-        
-        const { data: newEvent, error } = await db1Client
-          .from('h2s_tracking_events')
-          .insert(eventData)
-          .select()
-          .single();
-
-        if (error) {
-          console.error('Database 1 insert error:', error);
-          return NextResponse.json({ ok: false, error: error.message }, { status: 500, headers: corsHeaders() });
-        }
-
-        return NextResponse.json({ ok: true, event_id: eventId }, { headers: corsHeaders() });
-      } else {
-        // Fallback to Database 2 (Meta_Pixel_Events) for backward compatibility
-        const eventId = crypto.randomUUID();
-        const { data: newEvent, error } = await getSupabase()
-          .from('Meta_Pixel_Events')
-          .insert({
-            Event_ID: eventId,
-            Event_Type: eventType,
-            Event_Time: occurredAt,
-            User_ID: visitorId, // Map visitor_id to User_ID for backward compat
-            Session_ID: sessionId,
-            Page_URL: body.page_url || body.Page_URL || null,
-            Page_Title: body.page_title || body.Page_Title || null,
-            Content_Name: body.content_name || body.Content_Name || null,
-            Content_Category: body.content_category || body.Content_Category || null,
-            Value: body.value || body.Value || null,
-            Currency: body.currency || body.Currency || 'USD',
-            UTM_Source: body.utm_source || body.UTM_Source || null,
-            UTM_Medium: body.utm_medium || body.UTM_Medium || null,
-            UTM_Campaign: body.utm_campaign || body.UTM_Campaign || null,
-            UTM_Term: body.utm_term || body.UTM_Term || null,
-            UTM_Content: body.utm_content || body.UTM_Content || null,
-            Device_Type: body.device_type || body.Device_Type || null,
-            Browser: body.browser || body.Browser || null,
-            IP_Address: body.ip_address || body.IP_Address || null,
-            Raw_Data: metadata || (body.raw_data ? JSON.stringify(body.raw_data) : null)
-          })
-          .select()
-          .single();
-
-        if (error) {
-          return NextResponse.json({ ok: false, error: error.message }, { status: 500, headers: corsHeaders() });
-        }
-
-        return NextResponse.json({ ok: true, event_id: eventId }, { headers: corsHeaders() });
       }
     }
 
-    // Handle other POST functions
-    return NextResponse.json({ ok: false, error: 'Unknown function' }, { status: 400, headers: corsHeaders() });
+    // PART 5: Log completion
+    const duration = Date.now() - startTime;
+    console.log('[TRACK_POST_SUCCESS]', {
+      request_id: requestId,
+      visitor_id: visitorId.substring(0, 20) + '...',
+      event_id: eventId,
+      customer_id: customerId,
+      duration_ms: duration
+    });
+
+    // Build response
+    const response: any = {
+      ok: true,
+      request_id: requestId,
+      visitor_id: visitorId,
+      customer_id: customerId,
+      inserted_event_id: eventId,
+      warnings: warnings.length > 0 ? warnings : undefined
+    };
+
+    // PART 3: Set cookie fallback (in production)
+    const headers: any = { ...corsHeaders() };
+    if (process.env.NODE_ENV === 'production') {
+      headers['Set-Cookie'] = `visitor_id=${visitorId}; Path=/; Max-Age=31536000; SameSite=Lax; Secure`;
+    }
+
+    return NextResponse.json(response, { 
+      status: 200, 
+      headers 
+    });
 
   } catch (error: any) {
-    console.error('API Error:', error);
-    return NextResponse.json({ ok: false, error: error.message }, { status: 500, headers: corsHeaders() });
+    // PART 5: Comprehensive error handling
+    console.error('[TRACK_POST_FATAL_ERROR]', {
+      request_id: requestId,
+      error_type: error.constructor.name,
+      error_message: error.message,
+      error_stack: error.stack?.substring(0, 500)
+    });
+
+    return NextResponse.json({
+      ok: false,
+      code: 'INTERNAL_ERROR',
+      request_id: requestId,
+      message: error.message || 'Internal server error',
+      details: {
+        type: error.constructor.name,
+        stack: process.env.NODE_ENV === 'development' ? error.stack : undefined
+      }
+    }, { status: 500, headers: corsHeaders() });
   }
 }
-
-
-
-
-
-
-
