@@ -9522,16 +9522,25 @@ async function loadRecommendationsForFilter() {
 
                     if (response.ok) {
                         const data = await response.json();
-                        if (data.ok && data.extracted) {
-                            return data.extracted;
+                        // Handle both response formats: data.result.extracted or data.extracted
+                        const extracted = data.result?.extracted || data.extracted;
+                        if (data.ok && extracted) {
+                            console.log('[Forecast] AI extraction successful:', extracted);
+                            return extracted;
+                        } else {
+                            console.warn('[Forecast] AI extraction returned invalid response:', data);
                         }
+                    } else {
+                        const errorText = await response.text();
+                        console.error('[Forecast] API error:', response.status, errorText);
                     }
                     
                     // Fallback to regex-based extraction if API fails
-                    console.warn('AI extraction failed, using regex fallback');
+                    console.warn('[Forecast] AI extraction failed, using regex fallback');
                     return this.extractForecastMetrics(text);
                 } catch (error) {
-                    console.warn('AI extraction error, using regex fallback:', error);
+                    console.error('[Forecast] AI extraction error:', error);
+                    console.warn('[Forecast] Using regex fallback due to error');
                     return this.extractForecastMetrics(text);
                 }
             },
