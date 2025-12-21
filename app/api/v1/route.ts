@@ -135,16 +135,8 @@ export async function GET(request: Request) {
       // === TRACKING ANALYTICS ENDPOINTS ===
       case 'revenue':
         // Get revenue stats from h2s_tracking_events (purchase events with revenue_amount)
-        // Use same pattern as backend/app/api/v1/route.ts but with correct schema fields
-        const revenueClient = getSupabaseDb1() || getSupabase();
-        
-        if (!revenueClient) {
-          result = { total_revenue: 0, total_orders: 0, average_order_value: 0, revenue_last_30_days: 0, revenue_by_source: {} };
-          break;
-        }
-        
-        // Query with both event_type and event_name for compatibility
-        const { data: purchaseEventsRevenue } = await revenueClient
+        // Adapted from backend/app/api/v1/route.ts - using event_ts instead of occurred_at
+        const { data: purchaseEventsRevenue } = await getSupabaseDb1() || getSupabase()
           .from('h2s_tracking_events')
           .select('revenue_amount, event_ts, order_id, utm_source, utm_campaign, properties')
           .not('revenue_amount', 'is', null)
@@ -180,13 +172,8 @@ export async function GET(request: Request) {
 
       case 'cohorts':
         // Calculate user cohorts from h2s_tracking_events
-        const cohortClient = getSupabaseDb1() || getSupabase();
-        if (!cohortClient) {
-          result = { total_users: 0, user_cohorts: { visitor: 0, browser: 0, engaged: 0, lead: 0, customer: 0 }, cohorts: [] };
-          break;
-        }
-        
-        const { data: cohortEvents } = await cohortClient
+        // Adapted from backend/app/api/v1/route.ts - using event_ts and properties JSONB
+        const { data: cohortEvents } = await (getSupabaseDb1() || getSupabase())
           .from('h2s_tracking_events')
           .select('visitor_id, event_type, event_ts, properties')
           .order('event_ts', { ascending: false })
@@ -202,6 +189,7 @@ export async function GET(request: Request) {
             : event.properties || {};
           const customerEmail = properties.customer_email || null;
           
+          // Use email as canonical identifier if available, else visitor_id
           const canonicalUserId = customerEmail 
             ? `email:${customerEmail.toLowerCase().trim()}` 
             : event.visitor_id 
@@ -214,8 +202,8 @@ export async function GET(request: Request) {
             visitorCohorts.set(canonicalUserId, {
               visitor_id: event.visitor_id,
               customer_email: customerEmail || null,
-              first_seen: event.event_ts || event.occurred_at,
-              last_seen: event.event_ts || event.occurred_at,
+              first_seen: event.event_ts,
+              last_seen: event.event_ts,
               stage: 'visitor',
               event_count: 0
             });
@@ -233,12 +221,12 @@ export async function GET(request: Request) {
             cohort.stage = 'browser';
           }
           
-          const eventDate = new Date(event.event_ts || event.occurred_at);
+          const eventDate = new Date(event.event_ts);
           if (eventDate > new Date(cohort.last_seen)) {
-            cohort.last_seen = event.event_ts || event.occurred_at;
+            cohort.last_seen = event.event_ts;
           }
           if (eventDate < new Date(cohort.first_seen)) {
-            cohort.first_seen = event.event_ts || event.occurred_at;
+            cohort.first_seen = event.event_ts;
           }
         });
         
@@ -267,22 +255,31 @@ export async function GET(request: Request) {
 
       case 'meta_pixel_events':
         // Query Database 1 directly (h2s_tracking_events table)
-        const pixelClient = getSupabaseDb1() || getSupabase();
-        if (!pixelClient) {
-          result = { summary: { total_events: 0, unique_sessions: 0, unique_users: 0, total_revenue: 0, by_event_type: {} }, events: [] };
-          break;
+        // Adapted from backend/app/api/v1/route.ts - using event_ts instead of occurred_at
+        let allEvents;
+        const db1Client = getSupabaseDb1();
+        
+        if (db1Client) {
+          // Query Database 1 directly
+          const { data: events, error } = await db1Client
+            .from('h2s_tracking_events')
+            .select('*')
+            .order('event_ts', { ascending: false })
+            .limit(5000);
+          
+          if (!error && events) {
+            allEvents = events;
+          } else if (error) {
+            console.error('Error querying Database 1:', error);
+          }
+        } else {
+          console.warn('Database 1 client not available - cannot query h2s_tracking_events');
         }
         
-        const { data: allEvents, error: eventsError } = await pixelClient
-          .from('h2s_tracking_events')
-          .select('*')
-          .order('event_ts', { ascending: false })
-          .limit(5000);
-        
-        if (eventsError) {
-          console.error('Error querying tracking events:', eventsError);
-          result = { summary: { total_events: 0, unique_sessions: 0, unique_users: 0, total_revenue: 0, by_event_type: {} }, events: [] };
-          break;
+        // If Database 1 query failed or unavailable, return empty result (don't fall back to Database 2)
+        if (!allEvents) {
+          allEvents = [];
+          console.warn('No events found from Database 1 - returning empty result');
         }
         
         const eventTypes: Record<string, any> = {};
@@ -290,37 +287,19 @@ export async function GET(request: Request) {
         const uniqueSessionsSet = new Set<string>();
         const uniqueUsersSet = new Set<string>();
         const pagePaths: Record<string, number> = {};
+        const referrers: Record<string, number> = {};
+        const clickedElements: Record<string, number> = {};
+        const byPageType: Record<string, number> = {};
         const byUtmSource: Record<string, number> = {};
         const byUtmMedium: Record<string, number> = {};
         const byUtmCampaign: Record<string, number> = {};
-        const byPageType: Record<string, number> = {};
-        const byDeviceType: Record<string, number> = {};
-        const clickedElements: Record<string, number> = {};
-        
-        // Helper to extract device type from user_agent
-        function extractDeviceType(userAgent: string | null | undefined): string {
-          if (!userAgent) return 'unknown';
-          const ua = userAgent.toLowerCase();
-          if (/tablet|ipad|playbook|silk/i.test(ua)) return 'tablet';
-          if (/mobile|android|iphone|ipod|blackberry|iemobile|opera mini/i.test(ua)) return 'mobile';
-          return 'desktop';
-        }
-        
-        // Helper to parse metadata
-        function parseMetadata(metadata: any): any {
-          if (!metadata) return null;
-          if (typeof metadata === 'string') {
-            try {
-              return JSON.parse(metadata);
-            } catch {
-              return null;
-            }
-          }
-          return metadata;
-        }
+        const customerEmails = new Set<string>();
+        const customerPhones = new Set<string>();
         
         allEvents?.forEach((event: any) => {
-          const eventType = (event.event_type || event.event_name || 'unknown').toLowerCase();
+          // Event type breakdown (support both event_type and event_name fields)
+          const rawEventType = event.event_type || event.event_name || 'unknown';
+          const eventType = typeof rawEventType === 'string' ? rawEventType.toLowerCase() : 'unknown';
           if (!eventTypes[eventType]) {
             eventTypes[eventType] = { count: 0, revenue: 0 };
           }
@@ -331,6 +310,7 @@ export async function GET(request: Request) {
             totalValue += rev;
           }
           
+          // Sessions and users
           if (event.session_id) uniqueSessionsSet.add(event.session_id);
           if (event.visitor_id) uniqueUsersSet.add(event.visitor_id);
           
@@ -339,7 +319,34 @@ export async function GET(request: Request) {
             pagePaths[event.page_path] = (pagePaths[event.page_path] || 0) + 1;
           }
           
-          // UTM attribution
+          // Referrer tracking
+          if (event.referrer && event.referrer !== '(direct)') {
+            try {
+              const referrerDomain = new URL(event.referrer).hostname;
+              referrers[referrerDomain] = (referrers[referrerDomain] || 0) + 1;
+            } catch {
+              referrers[event.referrer] = (referrers[event.referrer] || 0) + 1;
+            }
+          } else if (event.referrer === '(direct)') {
+            referrers['direct'] = (referrers['direct'] || 0) + 1;
+          }
+          
+          // Click tracking (element_id/element_text from properties)
+          const properties = typeof event.properties === 'string' 
+            ? JSON.parse(event.properties) 
+            : event.properties || {};
+          if (properties.element_id || properties.element_text) {
+            const elementKey = properties.element_id || properties.element_text;
+            clickedElements[elementKey] = (clickedElements[elementKey] || 0) + 1;
+          }
+          
+          // Extract page_type from properties
+          const pageType = properties.page_type || properties.pageType;
+          if (pageType) {
+            byPageType[pageType] = (byPageType[pageType] || 0) + 1;
+          }
+          
+          // UTM tracking
           if (event.utm_source) {
             byUtmSource[event.utm_source] = (byUtmSource[event.utm_source] || 0) + 1;
           }
@@ -350,27 +357,67 @@ export async function GET(request: Request) {
             byUtmCampaign[event.utm_campaign] = (byUtmCampaign[event.utm_campaign] || 0) + 1;
           }
           
-          // Extract page_type from metadata
-          const metadata = parseMetadata(event.properties || event.metadata);
-          if (metadata) {
-            const pageType = metadata.page_type || metadata.pageType;
-            if (pageType) {
-              byPageType[pageType] = (byPageType[pageType] || 0) + 1;
+          // Customer identification from properties
+          if (properties.customer_email) customerEmails.add(properties.customer_email);
+          if (properties.customer_phone) customerPhones.add(properties.customer_phone);
+        });
+        
+        // Calculate page path performance scores
+        const pagePathScores: Record<string, any> = {};
+        allEvents?.forEach((event: any) => {
+          if (event.page_path) {
+            const rawEventType = event.event_type || event.event_name || '';
+            const eventType = typeof rawEventType === 'string' ? rawEventType.toLowerCase() : '';
+            
+            if (!pagePathScores[event.page_path]) {
+              pagePathScores[event.page_path] = {
+                views: 0, engagement: 0, leads: 0, purchases: 0, revenue: 0
+              };
             }
             
-            // Extract clicked elements
-            if (metadata.element_id || metadata.element_text) {
-              const elementKey = metadata.element_id || metadata.element_text;
-              clickedElements[elementKey] = (clickedElements[elementKey] || 0) + 1;
+            if (eventType === 'page_view' || eventType === 'pageview') {
+              pagePathScores[event.page_path].views += 1;
             }
-            
-            // Extract device type from metadata or user_agent
-            const deviceType = metadata.device_type || extractDeviceType(event.user_agent);
-            byDeviceType[deviceType] = (byDeviceType[deviceType] || 0) + 1;
-          } else {
-            // Fallback: extract device type from user_agent if no metadata
-            const deviceType = extractDeviceType(event.user_agent);
-            byDeviceType[deviceType] = (byDeviceType[deviceType] || 0) + 1;
+            if (eventType === 'view_content' || eventType === 'viewcontent') {
+              pagePathScores[event.page_path].engagement += 1;
+            }
+            if (eventType === 'lead' || eventType === 'complete_registration') {
+              pagePathScores[event.page_path].leads += 1;
+            }
+            if (eventType === 'purchase') {
+              pagePathScores[event.page_path].purchases += 1;
+              const rev = parseFloat(event.revenue_amount) || 0;
+              pagePathScores[event.page_path].revenue += rev;
+            }
+          }
+        });
+        
+        // Score pages
+        const scoredPages = Object.entries(pagePathScores).map(([path, metrics]: [string, any]) => {
+          const score = (metrics.views * 1) + (metrics.engagement * 2) + (metrics.leads * 5) + (metrics.purchases * 10) + (metrics.revenue / 10);
+          const conversionRate = metrics.views > 0 ? ((metrics.leads + metrics.purchases) / metrics.views * 100) : 0;
+          return {
+            path, score: Math.round(score), views: metrics.views, engagement: metrics.engagement,
+            leads: metrics.leads, purchases: metrics.purchases, revenue: metrics.revenue,
+            conversion_rate: Number(conversionRate.toFixed(2))
+          };
+        }).sort((a, b) => b.score - a.score);
+        
+        // Get latest event timestamp (using event_ts)
+        const latestEventTimestamp = allEvents && allEvents.length > 0 
+          ? (allEvents[0].event_ts || allEvents[0].created_at) 
+          : null;
+        
+        // Calculate canonical unique users
+        const canonicalUsers = new Set<string>();
+        allEvents?.forEach((event: any) => {
+          const properties = typeof event.properties === 'string' 
+            ? JSON.parse(event.properties) 
+            : event.properties || {};
+          if (properties.customer_email) {
+            canonicalUsers.add(`email:${properties.customer_email.toLowerCase().trim()}`);
+          } else if (event.visitor_id) {
+            canonicalUsers.add(`visitor:${event.visitor_id}`);
           }
         });
         
@@ -378,6 +425,11 @@ export async function GET(request: Request) {
           .sort((a, b) => b[1] - a[1])
           .slice(0, 10)
           .reduce((acc, [path, count]) => ({ ...acc, [path]: count }), {});
+        
+        const topReferrers = Object.entries(referrers)
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 10)
+          .reduce((acc, [ref, count]) => ({ ...acc, [ref]: count }), {});
         
         const topClickedElements = Object.entries(clickedElements)
           .sort((a, b) => b[1] - a[1])
@@ -388,17 +440,22 @@ export async function GET(request: Request) {
           summary: {
             total_events: allEvents?.length || 0,
             unique_sessions: uniqueSessionsSet.size,
-            unique_users: uniqueUsersSet.size,
+            unique_users: canonicalUsers.size,
+            unique_users_by_visitor_id: uniqueUsersSet.size,
+            unique_customers_with_email: customerEmails.size,
+            unique_customers_with_phone: customerPhones.size,
             total_revenue: totalValue,
-            by_event_type: eventTypes
+            by_event_type: eventTypes,
+            latest_event_at: latestEventTimestamp
           },
           by_page_path: topPagePaths,
+          by_referrer: topReferrers,
           by_page_type: byPageType,
           by_utm_source: byUtmSource,
           by_utm_medium: byUtmMedium,
           by_utm_campaign: byUtmCampaign,
-          by_device_type: byDeviceType,
           top_clicked_elements: topClickedElements,
+          page_performance: scoredPages.slice(0, 10),
           events: allEvents?.slice(0, 100) || []
         };
         break;
