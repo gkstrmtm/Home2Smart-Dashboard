@@ -367,11 +367,14 @@ export async function POST(request: Request) {
         // CRITICAL: Create/upsert visitor record FIRST (foreign key constraint requires it)
         // FIXED: Must succeed before event insert, otherwise foreign key violation
         if (visitorId) {
+          console.log('[Track API] Starting visitor upsert for:', visitorId.substring(0, 20) + '...');
+          
           // Extract customer email/phone if provided in event
           const customerEmail = body.customer_email || body.Customer_Email || null;
           const customerPhone = body.customer_phone || body.Customer_Phone || null;
           
           // FIXED: Use .maybeSingle() instead of .single() to avoid throwing on no match
+          console.log('[Track API] Checking if visitor exists...');
           const { data: existingVisitor, error: checkError } = await client
             .from('h2s_tracking_visitors')
             .select('visitor_id, first_seen_at')
@@ -379,13 +382,15 @@ export async function POST(request: Request) {
             .maybeSingle();
 
           if (checkError) {
-            console.error('Error checking visitor:', checkError);
+            console.error('[Track API] Error checking visitor:', checkError);
             return NextResponse.json({ 
               ok: false, 
               error: 'Failed to check visitor: ' + checkError.message,
               details: checkError
             }, { status: 500, headers: corsHeaders() });
           }
+          
+          console.log('[Track API] Visitor check result:', existingVisitor ? 'EXISTS' : 'NEW');
           
           try {
             if (existingVisitor) {
@@ -419,6 +424,7 @@ export async function POST(request: Request) {
             } else {
               // New visitor - insert with both first_seen_at and last_seen_at
               // Include email/phone if provided
+              console.log('[Track API] Creating new visitor...');
               const insertData: any = {
                 visitor_id: visitorId,
                 first_seen_at: occurredAt,
@@ -434,13 +440,19 @@ export async function POST(request: Request) {
               if (customerEmail) insertData.customer_email = customerEmail.toLowerCase().trim();
               if (customerPhone) insertData.customer_phone = customerPhone.trim();
               
+              console.log('[Track API] Inserting visitor with data:', JSON.stringify(insertData).substring(0, 200));
               const { error: insertError } = await client
                 .from('h2s_tracking_visitors')
                 .insert(insertData);
+              
+              console.log('[Track API] Visitor insert result:', insertError ? 'FAILED' : 'SUCCESS');
 
               if (insertError) {
                 // FIXED: Don't silently fail - return error if visitor creation fails
-                console.error('Error inserting visitor:', insertError);
+                console.error('[Track API] Error inserting visitor:', insertError);
+                console.error('[Track API] Insert error code:', insertError.code);
+                console.error('[Track API] Insert error message:', insertError.message);
+                console.error('[Track API] Insert error details:', JSON.stringify(insertError));
                 
                 // Check if it's a duplicate key error (race condition - visitor was created between check and insert)
                 if (insertError.code === '23505' || insertError.message?.includes('duplicate key') || insertError.message?.includes('unique constraint')) {
@@ -498,6 +510,7 @@ export async function POST(request: Request) {
           }
         });
         
+        console.log('[Track API] Inserting event...');
         const { data: newEvent, error } = await client
           .from('h2s_tracking_events')
           .insert(eventData)
@@ -505,7 +518,10 @@ export async function POST(request: Request) {
           .single();
 
         if (error) {
-          console.error('Database 1 insert error:', error);
+          console.error('[Track API] Event insert error:', error);
+          console.error('[Track API] Event error code:', error.code);
+          console.error('[Track API] Event error message:', error.message);
+          console.error('[Track API] Visitor ID used:', visitorId);
           
           // FIXED: Better error message for foreign key violations
           if (error.message?.includes('foreign key constraint') || error.message?.includes('visitor_id_fkey')) {
