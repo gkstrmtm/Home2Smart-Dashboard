@@ -49,9 +49,9 @@ export async function GET(request: Request) {
               client.from('price_tiers').select('*')
             ]);
 
-            catalog.services = servicesRes.data || [];
-            catalog.bundles = bundlesRes.data || [];
-            catalog.priceTiers = priceTiersRes.data || [];
+            catalog.services = (servicesRes.data || []) as any[];
+            catalog.bundles = (bundlesRes.data || []) as any[];
+            catalog.priceTiers = (priceTiersRes.data || []) as any[];
           } catch (dbError) {
             console.warn('[Shop API] Database query failed, using empty catalog:', dbError);
           }
