@@ -488,13 +488,42 @@ export async function POST(request: Request) {
             }
           } catch (visitorError: any) {
             // FIXED: Don't silently fail - return error
-            console.error('Visitor upsert exception:', visitorError);
+            console.error('[Track API] Visitor upsert exception:', visitorError);
             return NextResponse.json({ 
               ok: false, 
               error: 'Visitor upsert failed: ' + (visitorError.message || String(visitorError)),
               details: visitorError
             }, { status: 500, headers: corsHeaders() });
           }
+          
+          // FIXED: Verify visitor exists before proceeding to event insert
+          console.log('[Track API] Verifying visitor exists before event insert...');
+          const { data: verifyVisitor, error: verifyError } = await client
+            .from('h2s_tracking_visitors')
+            .select('visitor_id')
+            .eq('visitor_id', visitorId)
+            .maybeSingle();
+          
+          if (verifyError) {
+            console.error('[Track API] Visitor verification failed:', verifyError);
+            return NextResponse.json({ 
+              ok: false, 
+              error: 'Failed to verify visitor: ' + verifyError.message,
+              details: verifyError
+            }, { status: 500, headers: corsHeaders() });
+          }
+          
+          if (!verifyVisitor) {
+            console.error('[Track API] Visitor does not exist after upsert!');
+            return NextResponse.json({ 
+              ok: false, 
+              error: 'Visitor record was not created. Cannot insert event without visitor.',
+              visitor_id: visitorId.substring(0, 20) + '...',
+              hint: 'Check database logs for visitor insert errors'
+            }, { status: 500, headers: corsHeaders() });
+          }
+          
+          console.log('[Track API] Visitor verified, proceeding with event insert');
         } else {
           // FIXED: Require visitor_id - can't track events without it
           return NextResponse.json({ 
