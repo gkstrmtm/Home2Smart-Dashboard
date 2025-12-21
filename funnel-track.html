@@ -1507,7 +1507,7 @@ ORDER BY converted_at DESC;</pre>
             { label: 'Bundles', url: 'https://home2smart.com/bundles' },
             { label: 'TV Mounting', url: 'https://home2smart.com/tvmounting' }
         ];
-        const API_HOST = 'https://backend-rlg3ffco6-tabari-ropers-projects-6f2e090b.vercel.app';
+        const API_HOST = 'https://h2s-backend.vercel.app';
         const TRACK_API = `${API_HOST}/api/track`; // Uses Database 1: h2s_tracking_events, h2s_tracking_visitors (fixed foreign key constraint)
         const TRACK_PING_API = `${API_HOST}/api/track-ping`;
         const API_BASE = `${API_HOST}/api/v1`; // analytics endpoints use /api/v1?action=... format (revenue, cohorts, funnel, users, meta_pixel_events, ai-insights) - all use Database 1
@@ -2818,7 +2818,7 @@ ORDER BY converted_at DESC;</pre>
         'use strict';
         
         // Use Database 1 backend URL (same as global TRACK_API) - fixed foreign key constraint
-        const TRACK_API = 'https://backend-rlg3ffco6-tabari-ropers-projects-6f2e090b.vercel.app/api/track';
+        const TRACK_API = 'https://h2s-backend.vercel.app/api/track';
         const VISITOR_KEY = 'h2s_visitor_id';
         const SESSION_KEY = 'h2s_session_id';
         
