@@ -40,7 +40,8 @@ export async function OPTIONS(request: Request) {
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const action = searchParams.get('action');
-
+  
+  // Force fresh build - v2
   try {
     let result;
 
