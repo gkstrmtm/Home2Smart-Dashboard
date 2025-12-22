@@ -12,12 +12,16 @@
   },
   "dependencies": {
     "@prisma/client": "^5.22.0",
+    "@sendgrid/mail": "^8.1.6",
     "@supabase/supabase-js": "^2.86.2",
     "next": "latest",
+    "node-fetch": "^3.3.2",
     "openai": "^4.20.1",
     "prisma": "^5.22.0",
     "react": "latest",
-    "react-dom": "latest"
+    "react-dom": "latest",
+    "stripe": "^14.0.0",
+    "twilio": "^5.10.6"
   },
   "devDependencies": {
     "@types/node": "^20.10.4",
