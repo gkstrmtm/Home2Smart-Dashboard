@@ -219,7 +219,8 @@ export async function POST(request: Request) {
       id: eventId,
       event_id: eventId,
       visitor_id: visitorId,
-      event_name: eventName,
+      event_type: eventName,  // Database requires event_type (NOT NULL)
+      event_name: eventName,  // Also populate event_name for compatibility
       event_ts: eventTs,
       session_id: sessionId,
       page_url: body.page_url || body.Page_URL || null,
