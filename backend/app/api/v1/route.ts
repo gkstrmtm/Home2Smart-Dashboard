@@ -1743,17 +1743,7 @@ Be realistic and conservative. If unsure, use medium confidence.`;
       return NextResponse.json(result, { headers: corsHeaders(request) });
     }
     
-    // Return response with raw JSON to preserve field names
-    return new NextResponse(
-      JSON.stringify({ ok: true, [responseKey]: result }), 
-      { 
-        status: 200,
-        headers: {
-          'Content-Type': 'application/json',
-          ...corsHeaders(request)
-        }
-      }
-    );
+    return NextResponse.json({ ok: true, [responseKey]: result }, { headers: corsHeaders(request) });
 
   } catch (error: any) {
     console.error('API Error:', error);
